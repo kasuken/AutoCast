@@ -119,6 +119,36 @@ public sealed class ContentIdeaServiceTests
             () => service.GetIdeasAsync(channel.Id, OtherUserId, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task EditIdeaAsync_throws_unauthorized_for_a_non_owning_actor()
+    {
+        var (service, channel) = CreateHarness();
+        var idea = AddIdea(channel, "Some topic", DomainTestData.At(1));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EditIdeaAsync(
+            channel.Id, OtherUserId, idea.Id, "New topic", "Angle", "Rationale", "Audience", 300, DomainTestData.At(2), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RejectIdeaAsync_throws_unauthorized_for_a_non_owning_actor()
+    {
+        var (service, channel) = CreateHarness();
+        var idea = AddIdea(channel, "Some topic", DomainTestData.At(1));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => service.RejectIdeaAsync(channel.Id, OtherUserId, idea.Id, "reason", DomainTestData.At(2), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RegenerateIdeaAsync_throws_unauthorized_for_a_non_owning_actor()
+    {
+        var (service, channel) = CreateHarness();
+        var idea = AddIdea(channel, "Some topic", DomainTestData.At(1));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => service.RegenerateIdeaAsync(channel.Id, OtherUserId, idea.Id, "reason", DomainTestData.At(2), CancellationToken.None));
+    }
+
     private static ContentIdea AddIdea(Channel channel, string topic, DateTimeOffset createdAtUtc) =>
         channel.AddIdea(topic, "Angle", "Rationale", "Audience", 300, ContentIdeaProvenance.Manual("editor"), createdAtUtc);
 

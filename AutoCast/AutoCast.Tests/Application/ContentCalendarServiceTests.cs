@@ -98,6 +98,54 @@ public sealed class ContentCalendarServiceTests
             channel.Id, OtherUserId, new DateOnly(2026, 1, 15), new TimeOnly(18, 0), LosAngeles, DomainTestData.At(1), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task MoveSlotAsync_throws_unauthorized_for_a_non_owning_actor()
+    {
+        var (service, channel) = CreateSeededService();
+        var slot = await service.ScheduleSlotAsync(
+            channel.Id, OwnerUserId, new DateOnly(2026, 1, 15), new TimeOnly(18, 0), LosAngeles, DomainTestData.At(1), CancellationToken.None);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.MoveSlotAsync(
+            channel.Id, OtherUserId, slot.Id, new DateOnly(2026, 1, 17), new TimeOnly(9, 0), LosAngeles, "Move", DomainTestData.At(2), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CancelSlotAsync_throws_unauthorized_for_a_non_owning_actor()
+    {
+        var (service, channel) = CreateSeededService();
+        var slot = await service.ScheduleSlotAsync(
+            channel.Id, OwnerUserId, new DateOnly(2026, 1, 15), new TimeOnly(18, 0), LosAngeles, DomainTestData.At(1), CancellationToken.None);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => service.CancelSlotAsync(channel.Id, OtherUserId, slot.Id, DomainTestData.At(2), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ScheduleSlotAsync_resolves_a_spring_forward_gap_to_the_instant_after_the_gap()
+    {
+        var (service, channel) = CreateSeededService();
+        var newYork = TimeZoneId.From("America/New_York");
+
+        // 2026-03-08 02:30 America/New_York never occurs (the gap when clocks jump to 03:00).
+        var slot = await service.ScheduleSlotAsync(
+            channel.Id, OwnerUserId, new DateOnly(2026, 3, 8), new TimeOnly(2, 30), newYork, DomainTestData.At(1), CancellationToken.None);
+
+        Assert.Equal(new DateTimeOffset(2026, 3, 8, 7, 30, 0, TimeSpan.Zero), slot.ScheduledAtUtc);
+    }
+
+    [Fact]
+    public async Task ScheduleSlotAsync_resolves_a_fall_back_overlap_to_the_second_occurrence()
+    {
+        var (service, channel) = CreateSeededService();
+        var newYork = TimeZoneId.From("America/New_York");
+
+        // 2026-11-01 01:30 America/New_York occurs twice; resolves to the later (EST) occurrence.
+        var slot = await service.ScheduleSlotAsync(
+            channel.Id, OwnerUserId, new DateOnly(2026, 11, 1), new TimeOnly(1, 30), newYork, DomainTestData.At(1), CancellationToken.None);
+
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 6, 30, 0, TimeSpan.Zero), slot.ScheduledAtUtc);
+    }
+
     private static (ContentCalendarService Service, AutoCast.Domain.Channels.Channel Channel) CreateSeededService()
     {
         var repository = new InMemoryChannelRepository();
