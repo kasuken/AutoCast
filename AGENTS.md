@@ -9,7 +9,7 @@ AutoCast is an AI-powered YouTube automation platform: an autonomous content ope
 | Area | Technology |
 |---|---|
 | Runtime / Backend | .NET 10, ASP.NET Core |
-| Frontend | Blazor |
+| Frontend | Blazor with MudBlazor component library |
 | Database | PostgreSQL |
 | Scheduler / Jobs | Hangfire |
 | Queue | Azure Service Bus |
