@@ -56,6 +56,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IYouTubeConnectionStatusProvider, NotYetConnectedYouTubeConnectionStatusProvider>();
         services.AddScoped<IContentCalendarService, ContentCalendarService>();
         services.AddScoped<ITopicGenerationService, TopicGenerationService>();
+        services.AddScoped<IContentIdeaService, ContentIdeaService>();
         services.AddScoped<IProductionSchedulingService, ProductionSchedulingService>();
         services.TryAddSingleton<ILLMProvider, UnconfiguredLlmProvider>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
