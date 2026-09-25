@@ -2,6 +2,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AutoCast.Domain\AutoCast.Domain.csproj" />
+    <ProjectReference Include="..\AutoCast.Providers\AutoCast.Providers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
   </ItemGroup>
 
   <PropertyGroup>

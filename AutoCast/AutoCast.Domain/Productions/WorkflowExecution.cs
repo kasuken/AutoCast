@@ -117,6 +117,20 @@ public sealed class WorkflowExecution
         Touch(changedAtUtc);
     }
 
+    internal void FailStepAfterApprovalRejection(WorkflowStep step, string reason, DateTimeOffset changedAtUtc)
+    {
+        EnsureOwned(step);
+        if (Status != WorkflowExecutionStatus.WaitingForApproval)
+        {
+            throw new DomainRuleViolationException("Only a workflow waiting for approval can fail from a rejected approval.");
+        }
+
+        step.FailWhileWaitingForApproval(reason, changedAtUtc);
+        Status = WorkflowExecutionStatus.Failed;
+        FailureReason = DomainGuard.RequiredText(reason, nameof(reason), 2048);
+        Touch(changedAtUtc);
+    }
+
     internal void Cancel(DateTimeOffset cancelledAtUtc)
     {
         if (Status is WorkflowExecutionStatus.Completed or WorkflowExecutionStatus.Cancelled)

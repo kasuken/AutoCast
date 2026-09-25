@@ -5,6 +5,7 @@
 
 # dotenv files
 .env
+.copilot-azure/
 
 # User-specific files
 *.rsuser

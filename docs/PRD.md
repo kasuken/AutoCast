@@ -209,7 +209,7 @@ and the ability to approve, reject, or request regeneration.
 | Workflow retries, cancellation, and status | Yes |
 | Basic analytics snapshots | Yes |
 | OpenTelemetry observability | Yes |
-| Azure Container Apps deployment | Yes |
+| Azure App Service deployment | Yes |
 
 ### 6.2 Explicitly out of scope for MVP
 
@@ -260,7 +260,7 @@ remaining extensible.
 | Queue | Azure Service Bus |
 | Object storage | Azure Blob Storage |
 | Secrets | Azure Key Vault |
-| Hosting | Azure Container Apps |
+| Hosting | Azure App Service for the web app; continuous WebJob for the worker on a Basic-or-higher Always On plan, or separate hosting when isolation is required |
 | User authentication | ASP.NET Core Identity |
 | YouTube authentication | OAuth 2.0 |
 | Observability | OpenTelemetry |
@@ -1158,8 +1158,9 @@ Depends on: start after `EPIC-WF`; complete after all external integrations.
   configuration workflow.
 - [ ] **TASK-AZURE-02:** Provision PostgreSQL, Service Bus, Blob Storage, Key
   Vault, and required identities.
-- [ ] **TASK-AZURE-03:** Provision Azure Container Apps for web and worker
-  workloads.
+- [ ] **TASK-AZURE-03:** Provision Azure App Service for the web app and
+  package the implemented worker as a continuous WebJob; choose separate
+  hosting if media assembly cannot safely share the web plan.
 - [ ] **TASK-AZURE-04:** Configure managed identity and least-privilege RBAC.
 - [ ] **TASK-AZURE-05:** Configure networking, HTTPS, scale limits, quotas, and
   environment settings.
@@ -1301,8 +1302,8 @@ implementation begins:
 3. Define the default approval policy for a newly configured channel.
 4. Define retention and deletion policy for prompts, provider responses, scene
    clips, failed renders, and superseded assets.
-5. Select the exact FFmpeg hosting and execution strategy in Azure Container
-   Apps.
+5. Select the exact FFmpeg hosting and execution strategy; assess whether an
+   App Service WebJob can share the web plan or needs isolated hosting.
 6. Define YouTube OAuth credential ownership and consent-screen rollout for
    local, test, and production environments.
 7. Define RunPod endpoint image, model variant, GPU requirements, concurrency,
@@ -1312,4 +1313,3 @@ implementation begins:
 9. Establish the test channel, editorial niche, and human quality-review rubric.
 10. Define privacy, data export, account deletion, and asset deletion behavior
     required for the first external users.
-

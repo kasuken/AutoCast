@@ -1,6 +1,8 @@
 @namespace AutoCast.Web.Components.Production
+@using System.Security.Claims
 @inject IProductionService ProductionService
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <MudDialog Class="glass-panel" Style="background: #0B101D !important; border: 1px solid rgba(0, 180, 250, 0.3) !important; max-width: 960px;">
     <TitleContent>
@@ -56,7 +58,7 @@
             <!-- Tab 1: Workflow Steps & Telemetry -->
             <MudTabPanel Text="Workflow Steps" Icon="@Icons.Material.Filled.Timeline" Class="pa-3">
                 <MudTimeline TimelineOrientation="TimelineOrientation.Vertical" TimelinePosition="TimelinePosition.Start" Class="pa-0">
-                    @foreach (var step in Production.Steps.OrderBy(s => s.StepOrder))
+                    @foreach (var step in DisplayedSteps)
                     {
                         <MudTimelineItem Color="@GetStepTimelineColor(step.Status)" Size="Size.Small">
                             <ItemContent>
@@ -74,16 +76,53 @@
                                             <span class="font-mono">Duration: @step.Duration.Value.ToString(@"mm\:ss")</span>
                                         }
                                     </div>
+                                    @if (step.StepId.HasValue)
+                                    {
+                                        <div class="font-mono text-caption mt-1" style="color: #64748B; font-size: 0.7rem;">
+                                            Attempt @step.AttemptNumber
+                                            @if (step.StartedAtUtc.HasValue)
+                                            {
+                                                <span> &middot; Started @step.StartedAtUtc.Value.ToString("g") UTC</span>
+                                            }
+                                            @if (step.CompletedAtUtc.HasValue)
+                                            {
+                                                <span> &middot; Completed @step.CompletedAtUtc.Value.ToString("g") UTC</span>
+                                            }
+                                        </div>
+                                    }
                                     @if (!string.IsNullOrEmpty(step.JobId))
                                     {
                                         <div class="font-mono text-caption mt-1" style="color: #64748B; font-size: 0.7rem;">
                                             Job ID: @step.JobId
                                         </div>
                                     }
+                                    @if (!string.IsNullOrEmpty(step.OutputAssetReference))
+                                    {
+                                        <div class="font-mono text-caption mt-1" style="color: #A5F3FC; font-size: 0.7rem;">
+                                            Output: @step.OutputAssetReference
+                                        </div>
+                                    }
                                     @if (!string.IsNullOrEmpty(step.ErrorMessage))
                                     {
                                         <div class="p-2 mt-2 rounded" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #FCA5A5; font-size: 0.75rem;">
                                             @step.ErrorMessage
+                                        </div>
+                                    }
+                                    @if (step.StepId.HasValue && step.Retryable)
+                                    {
+                                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-2" OnClick="@(() => RetryStepAsync(step))">
+                                            Retry Step
+                                        </MudButton>
+                                    }
+                                    @if (step.StepId.HasValue && step.Status == "WaitingForApproval")
+                                    {
+                                        <div class="d-flex gap-2 mt-2">
+                                            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" OnClick="@(() => DecideStepApprovalAsync(step, approved: true))">
+                                                Approve Step
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Close" OnClick="@(() => DecideStepApprovalAsync(step, approved: false))">
+                                                Reject Step
+                                            </MudButton>
                                         </div>
                                     }
                                 </MudCard>
@@ -250,7 +289,7 @@
     <DialogActions>
         <div class="d-flex align-center justify-space-between w-100 px-3 pb-2">
             <div>
-                @if (Production.RequiresApproval)
+                @if (!Production.WorkflowExecutionId.HasValue && Production.RequiresApproval)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check" OnClick="@ApproveAsync" Class="mr-2">
                         Approve @Production.ApprovalType
@@ -259,11 +298,17 @@
                         Reject / Regenerate
                     </MudButton>
                 }
-                else if (Production.CurrentState == ProductionState.Failed && Production.IsRetryable)
+                else if (!Production.WorkflowExecutionId.HasValue && Production.CurrentState == ProductionState.Failed && Production.IsRetryable)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@RetryAsync">
                         Retry Failed Step
                     </MudButton>
+                }
+                else if (Production.WorkflowExecutionId.HasValue)
+                {
+                    <MudText Typo="Typo.caption" Style="color: #64748B;">
+                        Use the retry/approve/reject actions on the affected step in the Workflow Steps tab.
+                    </MudText>
                 }
             </div>
 
@@ -281,6 +326,68 @@
     [Parameter]
     public ProductionItem Production { get; set; } = null!;
 
+    private IReadOnlyList<WorkflowStepModel>? _workflowSteps;
+    private string? _currentUserId;
+
+    /// <summary>
+    /// The steps to render in the Workflow Steps tab: the real, persisted history
+    /// (EPIC-WF TASK-WF-09) when <see cref="Production.WorkflowExecutionId"/> is set, otherwise
+    /// the in-memory sample steps.
+    /// </summary>
+    private IEnumerable<WorkflowStepModel> DisplayedSteps =>
+        _workflowSteps ?? Production.Steps.OrderBy(step => step.StepOrder).Cast<WorkflowStepModel>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        await ReloadWorkflowStepsAsync();
+    }
+
+    private async Task ReloadWorkflowStepsAsync()
+    {
+        if (!Production.WorkflowExecutionId.HasValue || _currentUserId is null)
+        {
+            return;
+        }
+
+        _workflowSteps = await ProductionService.GetWorkflowStepHistoryAsync(Production.Id, _currentUserId);
+    }
+
+    private async Task RetryStepAsync(WorkflowStepModel step)
+    {
+        if (step.StepId is null || step.WorkflowExecutionId is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var result = await ProductionService.RetryWorkflowStepAsync(
+            Production.Id, step.WorkflowExecutionId.Value, step.StepId.Value, _currentUserId);
+        Snackbar.Add(result.Message, result.Success ? Severity.Success : Severity.Warning);
+        if (result.Success)
+        {
+            await ReloadWorkflowStepsAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task DecideStepApprovalAsync(WorkflowStepModel step, bool approved)
+    {
+        if (step.StepId is null || step.WorkflowExecutionId is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var result = await ProductionService.DecideWorkflowApprovalAsync(
+            step.WorkflowExecutionId.Value, step.StepId.Value, approved, _currentUserId);
+        Snackbar.Add(result.Message, result.Success ? Severity.Success : Severity.Warning);
+        if (result.Success)
+        {
+            await ReloadWorkflowStepsAsync();
+            StateHasChanged();
+        }
+    }
+
     private void Close() => MudDialog.Close();
 
     private Color GetChipColor(ProductionState state) => state switch
@@ -295,8 +402,9 @@
 
     private Color GetStepTimelineColor(string status) => status switch
     {
-        "Completed" => Color.Success,
-        "InProgress" => Color.Primary,
+        "Completed" or "Succeeded" => Color.Success,
+        "InProgress" or "Running" => Color.Primary,
+        "WaitingForApproval" => Color.Warning,
         "Failed" => Color.Error,
         _ => Color.Default
     };

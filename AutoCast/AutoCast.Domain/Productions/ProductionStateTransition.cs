@@ -50,7 +50,9 @@ public sealed class ProductionStateTransition
         }
 
         var normalizedReason = DomainGuard.OptionalText(reason, nameof(reason), 2048);
-        if ((kind is ProductionStateTransitionKind.Failed or ProductionStateTransitionKind.Cancelled) &&
+        if ((kind is ProductionStateTransitionKind.Failed or
+                 ProductionStateTransitionKind.Cancelled or
+                 ProductionStateTransitionKind.ApprovalRejected) &&
             normalizedReason is null)
         {
             throw new ArgumentException("Failure and cancellation transitions require a reason.", nameof(reason));
@@ -61,7 +63,9 @@ public sealed class ProductionStateTransition
             throw new ArgumentException("Only failure transitions can be marked retryable.", nameof(retryable));
         }
 
-        var requiresApproval = kind is ProductionStateTransitionKind.ApprovalPaused or ProductionStateTransitionKind.ApprovalResumed;
+        var requiresApproval = kind is ProductionStateTransitionKind.ApprovalPaused or
+            ProductionStateTransitionKind.ApprovalResumed or
+            ProductionStateTransitionKind.ApprovalRejected;
         if (requiresApproval != approvalId.HasValue)
         {
             throw new ArgumentException("Approval transitions must reference their approval.", nameof(approvalId));

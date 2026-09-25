@@ -131,6 +131,25 @@ public sealed class WorkflowStep
         Status = WorkflowStepStatus.Running;
     }
 
+    internal void FailWhileWaitingForApproval(string reason, DateTimeOffset failedAtUtc)
+    {
+        if (Status != WorkflowStepStatus.WaitingForApproval)
+        {
+            throw new DomainRuleViolationException("Only a workflow step waiting for approval can fail from a rejected approval.");
+        }
+
+        var failedAt = DomainGuard.Utc(failedAtUtc, nameof(failedAtUtc));
+        if (CompletedAtUtc is not { } waitingAt || failedAt < waitingAt)
+        {
+            throw new ArgumentException("The rejection timestamp cannot precede the approval wait.", nameof(failedAtUtc));
+        }
+
+        CompletedAtUtc = failedAt;
+        FailureReason = DomainGuard.RequiredText(reason, nameof(reason), 2048);
+        Retryable = false;
+        Status = WorkflowStepStatus.Failed;
+    }
+
     internal void Cancel(DateTimeOffset cancelledAtUtc)
     {
         if (Status is WorkflowStepStatus.Succeeded or WorkflowStepStatus.Cancelled)

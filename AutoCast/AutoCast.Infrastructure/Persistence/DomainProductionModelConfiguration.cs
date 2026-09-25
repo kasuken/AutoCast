@@ -517,15 +517,18 @@ internal static class DomainProductionModelConfiguration
             table.HasCheckConstraint(
                 "CK_ProductionStateTransitions_StateChange",
                 "\"FromState\" <> \"ToState\" AND \"FromState\" BETWEEN 1 AND 14 AND \"ToState\" BETWEEN 1 AND 14 AND \"LastSuccessfulState\" BETWEEN 1 AND 11");
-            table.HasCheckConstraint("CK_ProductionStateTransitions_Kind", "\"Kind\" BETWEEN 1 AND 6");
+            // Kind 7 (ApprovalRejected, EPIC-WF TASK-WF-08) always carries both a Reason and the
+            // rejected ApprovalId (see Production.FailWorkflowStepAfterApprovalRejection), so it is
+            // included alongside the pre-existing kinds in the Kind/Reason/Approval constraints below.
+            table.HasCheckConstraint("CK_ProductionStateTransitions_Kind", "\"Kind\" BETWEEN 1 AND 7");
             table.HasCheckConstraint("CK_ProductionStateTransitions_AggregateVersion", "\"AggregateVersion\" > 0");
             table.HasCheckConstraint("CK_ProductionStateTransitions_Retryable", "(NOT \"Retryable\" OR \"Kind\" = 2)");
             table.HasCheckConstraint(
                 "CK_ProductionStateTransitions_Reason",
-                "(\"Kind\" NOT IN (2, 6) OR \"Reason\" IS NOT NULL)");
+                "(\"Kind\" NOT IN (2, 6, 7) OR \"Reason\" IS NOT NULL)");
             table.HasCheckConstraint(
                 "CK_ProductionStateTransitions_Approval",
-                "(\"Kind\" IN (3, 4) AND \"ApprovalId\" IS NOT NULL) OR (\"Kind\" NOT IN (3, 4) AND \"ApprovalId\" IS NULL)");
+                "(\"Kind\" IN (3, 4, 7) AND \"ApprovalId\" IS NOT NULL) OR (\"Kind\" NOT IN (3, 4, 7) AND \"ApprovalId\" IS NULL)");
             table.HasCheckConstraint(
                 "CK_ProductionStateTransitions_Retry",
                 "(\"Kind\" = 5 AND \"RelatedWorkflowStepId\" IS NOT NULL) OR (\"Kind\" <> 5 AND \"RelatedWorkflowStepId\" IS NULL)");

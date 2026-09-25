@@ -1,7 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\AutoCast.Application\AutoCast.Application.csproj" />
     <ProjectReference Include="..\AutoCast.Domain\AutoCast.Domain.csproj" />
   </ItemGroup>
 

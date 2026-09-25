@@ -15,12 +15,14 @@ AutoCast is an AI-powered YouTube automation platform: an autonomous content ope
 | Queue | Azure Service Bus |
 | Storage | Azure Blob Storage |
 | Secrets | Azure Key Vault |
-| Hosting | Azure Container Apps |
+| Hosting | Azure App Service (ASP.NET Core web app); continuous WebJob on the same Always On plan for the worker when implemented |
 | Auth | ASP.NET Core Identity; YouTube via OAuth |
 | Observability | OpenTelemetry |
 | Video generation | Wan 2.2 (open-source T2V/I2V model) running on RunPod (https://www.runpod.io) via its API, behind `IVideoGenerator` |
 
 The solution is `AutoCast\AutoCast.sln`, with projects for Domain, Application, Infrastructure, Providers, Workers, Web, and Tests. Keep dependencies flowing inward: Domain has no project references; Application may reference Domain; Infrastructure and Providers may reference Domain and Application; Web and Workers are composition roots.
+
+Deploy the web project directly to Azure App Service without a container registry. Use an App Service Basic-or-higher plan with Always On for reliable scheduled work; the Free tier is for non-production UI evaluation only. The worker is currently a placeholder and must not be presented as a running production pipeline. When implemented, package and deploy it as a continuous WebJob or use separate hosting if media processing needs independent resources. PostgreSQL, Blob Storage, Key Vault, and Service Bus remain independent services; run database migrations as a controlled deployment step, not on every web startup. See `docs\DEVELOPMENT.md` for deployment considerations.
 
 Run the standard workflow from the repository root:
 
