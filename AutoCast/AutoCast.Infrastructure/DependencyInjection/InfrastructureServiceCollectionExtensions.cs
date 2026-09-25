@@ -5,9 +5,11 @@ using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
+using AutoCast.Providers.Llm;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace AutoCast.Infrastructure.DependencyInjection;
@@ -53,6 +55,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IChannelReadinessService, ChannelReadinessService>();
         services.AddScoped<IYouTubeConnectionStatusProvider, NotYetConnectedYouTubeConnectionStatusProvider>();
         services.AddScoped<IContentCalendarService, ContentCalendarService>();
+        services.AddScoped<ITopicGenerationService, TopicGenerationService>();
+        services.TryAddSingleton<ILLMProvider, UnconfiguredLlmProvider>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
