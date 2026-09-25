@@ -51,6 +51,17 @@ public sealed class EfChannelRepository(AutoCastDbContext dbContext) : IChannelR
     }
 
     /// <inheritdoc />
+    public Task<Channel?> ReloadAsync(Guid channelId, CancellationToken cancellationToken)
+    {
+        // Clearing the change tracker detaches every previously tracked entity in this
+        // DbContext, so the subsequent FindAsync executes a genuinely fresh query and
+        // materializes new entity instances from current database values, rather than EF's
+        // identity map handing back the same stale, already-tracked Channel instance.
+        _dbContext.ChangeTracker.Clear();
+        return FindAsync(channelId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task AddAsync(Channel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channel);

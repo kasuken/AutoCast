@@ -27,6 +27,18 @@ public interface IChannelRepository
     Task<Channel?> FindByOwnerAsync(string ownerUserId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Re-loads a channel from the database, discarding any state this repository's persistence
+    /// context previously tracked for it. Intended for retrying an operation after a
+    /// <see cref="ConcurrencyConflictException"/>: a plain <see cref="FindAsync"/> on the same
+    /// repository/persistence-context instance could otherwise return the same stale, already
+    /// tracked aggregate instead of observing the conflicting writer's committed changes.
+    /// </summary>
+    /// <param name="channelId">The identifier of the channel to reload.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The matching <see cref="Channel"/> with current data, or <see langword="null"/> when none exists.</returns>
+    Task<Channel?> ReloadAsync(Guid channelId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Registers a newly created channel to be inserted on the next <see cref="SaveChangesAsync"/>.
     /// </summary>
     /// <param name="channel">The new channel aggregate to persist.</param>

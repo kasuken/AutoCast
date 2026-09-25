@@ -34,6 +34,10 @@ public sealed class InMemoryChannelRepository : IChannelRepository
     }
 
     /// <inheritdoc />
+    public Task<Channel?> ReloadAsync(Guid channelId, CancellationToken cancellationToken) =>
+        FindAsync(channelId, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Channel?> FindByOwnerAsync(string ownerUserId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
