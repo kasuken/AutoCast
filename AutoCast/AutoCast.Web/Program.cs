@@ -2,7 +2,9 @@ using AutoCast.Infrastructure.DependencyInjection;
 using AutoCast.Infrastructure.Identity;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Web.Components;
+using AutoCast.Web.Hangfire;
 using AutoCast.Web.Services;
+using Hangfire;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
@@ -17,6 +19,8 @@ builder.Services.AddRazorComponents()
 builder.Services.AddMudServices();
 builder.Services.AddScoped<IProductionService, ProductionService>();
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
+builder.Services.AddAutoCastHangfire();
+builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
     {
         options.User.RequireUniqueEmail = true;
@@ -73,6 +77,10 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = healthCheck => healthCheck.Tags.Contains("ready")
 }).AllowAnonymous();
+app.MapHangfireDashboard("/hangfire", new DashboardOptions
+{
+    Authorization = [new HangfireAuthorizationFilter()]
+});
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages();
 app.MapRazorComponents<App>()

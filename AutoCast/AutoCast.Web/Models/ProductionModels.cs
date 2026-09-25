@@ -86,6 +86,13 @@ public class ProductionItem
 
     /// <summary>Selected final title for YouTube publication.</summary>
     public string? SelectedTitleCandidate { get; set; }
+
+    /// <summary>
+    /// The identifier of the real, persisted <c>WorkflowExecution</c> backing this production's
+    /// durable workflow (EPIC-WF), when one exists. <see langword="null"/> for productions
+    /// rendered purely from in-memory sample data with no durable workflow backing.
+    /// </summary>
+    public Guid? WorkflowExecutionId { get; set; }
 }
 
 /// <summary>
@@ -124,7 +131,41 @@ public class WorkflowStepModel
 
     /// <summary>Job execution or correlation ID.</summary>
     public string? JobId { get; set; }
+
+    /// <summary>
+    /// The real, persisted workflow-step identifier this row reflects, when it was loaded from
+    /// <c>IWorkflowExecutionRepository</c> (EPIC-WF TASK-WF-09) rather than demo data.
+    /// </summary>
+    public Guid? StepId { get; set; }
+
+    /// <summary>
+    /// The real, persisted workflow execution this row belongs to, when it was loaded from
+    /// <c>IWorkflowExecutionRepository</c> (EPIC-WF TASK-WF-09). Required alongside
+    /// <see cref="StepId"/> to call the retry/approval-decision actions.
+    /// </summary>
+    public Guid? WorkflowExecutionId { get; set; }
+
+    /// <summary>
+    /// Whether this failed step is currently eligible for retry via the "Retry" action
+    /// (EPIC-WF TASK-WF-07). Only meaningful when <see cref="Status"/> is <c>Failed</c>.
+    /// </summary>
+    public bool Retryable { get; set; }
+
+    /// <summary>
+    /// A human-readable reference (canonical URI) to the asset this step produced, when the step
+    /// succeeded and produced an output asset.
+    /// </summary>
+    public string? OutputAssetReference { get; set; }
 }
+
+/// <summary>
+/// The outcome of a workflow step action requested from the UI (retry or approval decision),
+/// carrying a user-facing message for the calling MudBlazor snackbar/alert
+/// (EPIC-WF TASK-WF-07/TASK-WF-08).
+/// </summary>
+/// <param name="Success">Whether the action completed successfully.</param>
+/// <param name="Message">A human-readable, user-safe summary of the outcome.</param>
+public sealed record WorkflowStepActionResult(bool Success, string Message);
 
 /// <summary>
 /// Structured script representing the hook, intro, sections, conclusion, and call-to-action.

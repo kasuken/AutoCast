@@ -43,6 +43,14 @@ The app requires `ConnectionStrings:AutoCast` and validates the setting at start
 
 For hosted environments, inject `ConnectionStrings__AutoCast` from the platform's secret store. Do not put connection strings, provider credentials, or tokens in `appsettings*.json`, source control, logs, or command-line arguments in deployment automation.
 
+## Azure hosting
+
+Host `AutoCast.Web` as a .NET 10 Azure App Service Web App; it does not require a Dockerfile or container registry. Use Azure Database for PostgreSQL Flexible Server (database `autocast`) with TLS required, an application-specific credential, and restricted network access. Supply `ConnectionStrings__AutoCast` as an App Service setting backed by a Key Vault reference where possible; enable the app's managed identity and grant only the permissions it needs. Configure HTTPS-only access and point health monitoring at `/health/ready`, which checks the database. A new database must receive the existing EF Core migrations as an explicit, controlled release step before the site is considered ready; do not run migration tooling on each web startup.
+
+An App Service Free (F1) plan is appropriate only for a low-traffic demo. The web app now registers a PostgreSQL-backed Hangfire server, so reliable scheduling needs an **Always On** App Service plan (Basic or higher). `AutoCast.Workers` currently starts an empty host and is **not** deployed or automatically included in a web publish. After implementing the worker, package and deploy it separately as a continuous WebJob on the same plan; if FFmpeg or other media processing competes with the web app for CPU and memory, choose independent hosting. Keep Hangfire data in PostgreSQL and generated media in Blob Storage, not the App Service filesystem. Without Service Bus configuration, workflow-step dispatch falls back to an in-process queue and is **not durable across restarts**: do not rely on it for real publishing. Provision and configure Service Bus before enabling production workflows.
+
+For a cost-sensitive first deployment, use one web app and one PostgreSQL server in the same region, with managed identity, Key Vault, and restrained telemetry. Blob Storage can be provisioned for future artifacts; none of the current web routes need Service Bus or a video-render worker. Restrict PostgreSQL firewall rules to the web app's published outbound IPs rather than enabling **Allow access to Azure services** (which grants access to all Azure services); reassess these rules if App Service outbound addresses change. Private networking is preferable for production and has additional networking cost and setup. Verify service pricing, database backups, budget alerts, and region-specific quotas before deployment.
+
 ## Domain aggregates and artifacts
 
 `Channel` owns its profile, strategy, calendar, ideas, provider configurations, analytics, and editorial memory. `Production` owns the selected idea and its independently versioned research, scripts, assets, renders, thumbnails, publication metadata, publication record, approvals, and workflow executions. The PostgreSQL mapping enforces the channel/production ownership boundary, unique per-owner channel, unique aggregate versions and workflow attempts, and optimistic concurrency on `Channel`, `Production`, and `WorkflowExecution`.
@@ -61,6 +69,35 @@ dotnet ef database update --project AutoCast\AutoCast.Infrastructure --startup-p
 ```
 
 Topic, research, script, script-review, and publication-metadata artifacts use typed JSON contracts with `schemaVersion: 1`. Deserialize with `ArtifactJsonSerializer`; it validates required fields, ownership references within each artifact, enum values, UTC timestamps, supported schema version, and rejects unknown JSON fields instead of silently accepting schema drift. Enum values are camel-case strings. Fixture examples live in `AutoCast\AutoCast.Tests\Domain\Fixtures`; add a fixture and round-trip/invalid-input tests when changing a contract. Persisted generated files belong in Blob Storage at the production's canonical asset path; domain and application records store metadata and references, not file bytes or provider secrets.
+
+## Workflow runtime (Hangfire + Service Bus)
+
+EPIC-WF (see GitHub issue #28, DISC-08) gives Hangfire and Azure Service Bus distinct
+responsibilities so that slow or external-API-bound provider calls never block the web/Hangfire
+host:
+
+- **Hangfire** (PostgreSQL storage) owns scheduling and orchestration: it decides which workflow
+  step runs next by reading persisted `WorkflowExecution`/`WorkflowStep` state, enqueues dispatch,
+  and advances status on completion, failure, or cancellation. Hangfire reuses the application's
+  existing `DatabaseOptions` connection string — no second connection string is configured.
+  Register it with `AddAutoCastHangfire()` (`AutoCast.Infrastructure/DependencyInjection`), called
+  after `AddAutoCastInfrastructure()`.
+- **Service Bus** owns actual stage-execution dispatch: a Hangfire job publishes a versioned
+  `WorkflowStepDispatchMessage` to a queue, and a `ServiceBusProcessor`-based hosted-service worker
+  consumes it, checks persisted step state for idempotency before executing, executes the stage via
+  a provider, and reports completion back into persisted state.
+
+The Hangfire dashboard is mapped at `/hangfire` and is gated by
+`AutoCast.Web.Hangfire.HangfireAuthorizationFilter`, which requires an authenticated Identity user
+(MVP single-operator scope — tighten to a role check later without renaming the filter). It does
+not use ASP.NET Core's endpoint authorization middleware; Hangfire's dashboard has its own
+authorization gate (`DashboardOptions.Authorization`).
+
+Because Hangfire jobs are persisted in PostgreSQL rather than kept in memory, an enqueued job
+survives an application restart: `AutoCast.Tests/Infrastructure/HangfireDurabilityIntegrationTests.cs`
+proves this by enqueuing a job, letting it complete, then building a second, independent Hangfire
+storage/service-provider instance against the same database (simulating a restart) and confirming
+the job's persisted history is still readable.
 
 ## Build and test
 

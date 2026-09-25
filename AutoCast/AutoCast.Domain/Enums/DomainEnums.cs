@@ -107,7 +107,8 @@ public enum ProductionStateTransitionKind
     ApprovalPaused,
     ApprovalResumed,
     Retried,
-    Cancelled
+    Cancelled,
+    ApprovalRejected
 }
 
 public enum PublicationPrivacy

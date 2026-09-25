@@ -46,6 +46,7 @@ public static class InfrastructureServiceCollectionExtensions
             .AddDbContextCheck<AutoCastDbContext>("postgres", tags: ["ready"]);
 
         services.AddScoped<IChannelRepository, EfChannelRepository>();
+        services.AddScoped<IWorkflowExecutionRepository, EfWorkflowExecutionRepository>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 

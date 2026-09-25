@@ -1,11 +1,21 @@
 namespace AutoCast.Web.Services;
 
+using AutoCast.Application.Abstractions;
+using AutoCast.Application.Workflow;
 using AutoCast.Web.Models;
 using MudBlazor;
+using DomainProduction = AutoCast.Domain.Productions.Production;
+using DomainWorkflowStep = AutoCast.Domain.Productions.WorkflowStep;
 
 /// <summary>
-/// In-memory implementation of <see cref="IProductionService"/> populated with realistic
-/// production pipeline data matching the AutoCast architecture specification.
+/// Implementation of <see cref="IProductionService"/>. The dashboard-facing members
+/// (productions list, approvals, provider health, and so on) return in-memory sample data
+/// matching the AutoCast architecture specification. The workflow-history and action members
+/// (<see cref="GetWorkflowStepHistoryAsync"/>, <see cref="RetryWorkflowStepAsync"/>,
+/// <see cref="DecideWorkflowApprovalAsync"/>) instead read and write the real, persisted
+/// <c>Production</c> aggregate via <see cref="IWorkflowExecutionRepository"/> and the EPIC-WF
+/// TASK-WF-07/TASK-WF-08 application services, so they reflect durable state
+/// (EPIC-WF TASK-WF-09).
 /// </summary>
 public class ProductionService : IProductionService
 {
@@ -14,12 +24,34 @@ public class ProductionService : IProductionService
     private ChannelSummary _channel = new();
     private readonly List<ProviderHealth> _providers = [];
     private readonly Lock _lock = new();
+    private readonly IWorkflowExecutionRepository _workflowExecutionRepository;
+    private readonly IWorkflowStepRetryCommand _workflowStepRetryCommand;
+    private readonly IApprovalGateService _approvalGateService;
+    private readonly IChannelRepository _channelRepository;
 
     /// <summary>
-    /// Initializes a new instance of <see cref="ProductionService"/> with sample pipeline data.
+    /// Initializes a new instance of <see cref="ProductionService"/> with sample pipeline data
+    /// and the durable-workflow services backing the persisted step history and actions.
     /// </summary>
-    public ProductionService()
+    /// <param name="workflowExecutionRepository">Loads the persisted workflow step history.</param>
+    /// <param name="workflowStepRetryCommand">Retries a failed, retryable workflow step.</param>
+    /// <param name="approvalGateService">Records approval decisions for waiting workflow steps.</param>
+    /// <param name="channelRepository">Resolves channel ownership for read-only authorization checks.</param>
+    public ProductionService(
+        IWorkflowExecutionRepository workflowExecutionRepository,
+        IWorkflowStepRetryCommand workflowStepRetryCommand,
+        IApprovalGateService approvalGateService,
+        IChannelRepository channelRepository)
     {
+        ArgumentNullException.ThrowIfNull(workflowExecutionRepository);
+        ArgumentNullException.ThrowIfNull(workflowStepRetryCommand);
+        ArgumentNullException.ThrowIfNull(approvalGateService);
+        ArgumentNullException.ThrowIfNull(channelRepository);
+
+        _workflowExecutionRepository = workflowExecutionRepository;
+        _workflowStepRetryCommand = workflowStepRetryCommand;
+        _approvalGateService = approvalGateService;
+        _channelRepository = channelRepository;
         InitializeSampleData();
     }
 
@@ -257,6 +289,150 @@ public class ProductionService : IProductionService
         {
             _channel.ApprovalMode = newMode;
             return Task.FromResult(_channel.ApprovalMode);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<WorkflowStepModel>> GetWorkflowStepHistoryAsync(
+        Guid productionId,
+        string actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var production = await _workflowExecutionRepository
+            .FindByProductionIdAsync(productionId, cancellationToken)
+            .ConfigureAwait(false);
+        if (production is null)
+        {
+            throw new InvalidOperationException("The requested production was not found.");
+        }
+
+        await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+        // A production may have more than one workflow execution over its lifetime (for
+        // example, a manually restarted run); the most recently created one is the current,
+        // actionable workflow whose history the UI should show.
+        var execution = production.WorkflowExecutions
+            .OrderByDescending(candidate => candidate.CreatedAtUtc)
+            .FirstOrDefault();
+        if (execution is null)
+        {
+            return [];
+        }
+
+        return execution.Steps
+            .OrderBy(step => step.Key, StringComparer.Ordinal)
+            .ThenBy(step => step.AttemptNumber)
+            .Select(step => MapStepToModel(step, execution.Id, production))
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkflowStepActionResult> RetryWorkflowStepAsync(
+        Guid productionId,
+        Guid workflowExecutionId,
+        Guid stepId,
+        string actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _workflowStepRetryCommand
+                .ExecuteAsync(productionId, workflowExecutionId, stepId, actorUserId, cancellationToken)
+                .ConfigureAwait(false);
+            return new WorkflowStepActionResult(true, "The step was resubmitted for processing.");
+        }
+        catch (WorkflowStepNotRetryableException ex)
+        {
+            return new WorkflowStepActionResult(false, ex.Message);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            return new WorkflowStepActionResult(
+                false,
+                "This step was already retried or changed by another request. Refresh to see its current status.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new WorkflowStepActionResult(false, "You are not authorized to retry this step.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new WorkflowStepActionResult(false, ex.Message);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkflowStepActionResult> DecideWorkflowApprovalAsync(
+        Guid workflowExecutionId,
+        Guid stepId,
+        bool approved,
+        string actorUserId,
+        string? reason = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // The decision idempotency key is derived from the step and decision so that the
+            // same human decision replayed (double click, redelivered notification) is
+            // recognized as a duplicate rather than applied twice (EPIC-WF TASK-WF-08).
+            var decisionIdempotencyKey = $"{stepId:N}:{approved}";
+            var result = await _approvalGateService
+                .RecordDecisionAsync(workflowExecutionId, stepId, approved, actorUserId, decisionIdempotencyKey, reason, cancellationToken)
+                .ConfigureAwait(false);
+
+            return result.Outcome switch
+            {
+                ApprovalDecisionOutcome.Approved => new WorkflowStepActionResult(true, "The step was approved and resumed."),
+                ApprovalDecisionOutcome.Rejected => new WorkflowStepActionResult(true, "The step was rejected and marked failed."),
+                _ => new WorkflowStepActionResult(
+                    false,
+                    "This step is no longer waiting for approval; it may already have been decided, retried, or cancelled."),
+            };
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new WorkflowStepActionResult(false, "You are not authorized to decide on this step.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new WorkflowStepActionResult(false, ex.Message);
+        }
+    }
+
+    private static WorkflowStepModel MapStepToModel(DomainWorkflowStep step, Guid workflowExecutionId, DomainProduction production)
+    {
+        var outputAsset = step.OutputAssetId.HasValue
+            ? production.Assets.FirstOrDefault(asset => asset.Id == step.OutputAssetId.Value)
+            : null;
+
+        return new WorkflowStepModel
+        {
+            StepId = step.Id,
+            WorkflowExecutionId = workflowExecutionId,
+            StepName = step.Key,
+            Status = step.Status.ToString(),
+            AttemptNumber = step.AttemptNumber,
+            StartedAtUtc = step.StartedAtUtc?.UtcDateTime,
+            CompletedAtUtc = step.CompletedAtUtc?.UtcDateTime,
+            ErrorMessage = step.FailureReason,
+            Retryable = step.Status == Domain.Enums.WorkflowStepStatus.Failed && step.Retryable,
+            OutputAssetReference = outputAsset?.Uri,
+        };
+    }
+
+    private async Task EnsureOwnerAsync(Guid channelId, string actorUserId, CancellationToken cancellationToken)
+    {
+        var channel = await _channelRepository.FindAsync(channelId, cancellationToken).ConfigureAwait(false);
+        if (channel is null)
+        {
+            throw new InvalidOperationException("The channel that owns this production was not found.");
+        }
+
+        if (!string.Equals(channel.OwnerUserId, actorUserId, StringComparison.Ordinal))
+        {
+            throw new UnauthorizedAccessException("The actor is not authorized to act on this production.");
         }
     }
 

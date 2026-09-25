@@ -399,6 +399,83 @@ public sealed class ProductionDomainTests
     }
 
     [Fact]
+    public void Rejected_approval_fails_its_waiting_workflow_step_as_non_retryable()
+    {
+        var production = CreateProduction();
+        var execution = production.StartWorkflow(DomainTestData.At(3));
+        var step = production.StartWorkflowStep(execution.Id, "review-topic", DomainTestData.At(4), null);
+        var approval = production.RequestApproval(ApprovalGate.Topic, 1, "reviewer", DomainTestData.At(5));
+        production.WaitWorkflowStepForApproval(execution.Id, step.Id, approval.Id, DomainTestData.At(6));
+        production.DecideApproval(approval.Id, ApprovalDecision.Rejected, "reviewer", "Revise the idea.", DomainTestData.At(7));
+
+        var transition = production.FailWorkflowStepAfterApprovalRejection(
+            execution.Id,
+            step.Id,
+            approval.Id,
+            "Revise the idea.",
+            DomainTestData.At(8));
+
+        Assert.Equal(ProductionState.Failed, production.State);
+        Assert.Equal(ProductionState.Idea, production.FailedStage);
+        Assert.Equal(step.Id, production.FailedWorkflowStepId);
+        Assert.False(production.Retryable);
+        Assert.Equal("Revise the idea.", production.FailureReason);
+        Assert.Null(production.PendingApprovalId);
+        Assert.Null(production.ApprovalWaitResumeState);
+        Assert.Equal(ProductionStateTransitionKind.ApprovalRejected, transition.Kind);
+        Assert.Equal(WorkflowExecutionStatus.Failed, execution.Status);
+        Assert.Equal(WorkflowStepStatus.Failed, step.Status);
+        Assert.False(step.Retryable);
+        Assert.Throws<DomainRuleViolationException>(() => production.RetryFailedWorkflowStep(
+            execution.Id,
+            step.Key,
+            DomainTestData.At(9),
+            null));
+    }
+
+    [Fact]
+    public void Failing_a_step_for_an_approval_that_was_not_rejected_is_rejected()
+    {
+        var production = CreateProduction();
+        var execution = production.StartWorkflow(DomainTestData.At(3));
+        var step = production.StartWorkflowStep(execution.Id, "review-topic", DomainTestData.At(4), null);
+        var approval = production.RequestApproval(ApprovalGate.Topic, 1, "reviewer", DomainTestData.At(5));
+        production.WaitWorkflowStepForApproval(execution.Id, step.Id, approval.Id, DomainTestData.At(6));
+
+        Assert.Throws<DomainRuleViolationException>(() => production.FailWorkflowStepAfterApprovalRejection(
+            execution.Id,
+            step.Id,
+            approval.Id,
+            "Revise the idea.",
+            DomainTestData.At(7)));
+
+        Assert.Equal(ProductionState.WaitingForApproval, production.State);
+        Assert.Equal(WorkflowStepStatus.WaitingForApproval, step.Status);
+    }
+
+    [Fact]
+    public void Cancellation_wins_a_race_with_a_late_arriving_approval_rejection()
+    {
+        var production = CreateProduction();
+        var execution = production.StartWorkflow(DomainTestData.At(3));
+        var step = production.StartWorkflowStep(execution.Id, "review-topic", DomainTestData.At(4), null);
+        var approval = production.RequestApproval(ApprovalGate.Topic, 1, "reviewer", DomainTestData.At(5));
+        production.WaitWorkflowStepForApproval(execution.Id, step.Id, approval.Id, DomainTestData.At(6));
+        production.DecideApproval(approval.Id, ApprovalDecision.Rejected, "reviewer", "Revise the idea.", DomainTestData.At(7));
+        production.CancelProduction(step.Id, "Production cancelled by the editor.", DomainTestData.At(8));
+
+        Assert.Throws<DomainRuleViolationException>(() => production.FailWorkflowStepAfterApprovalRejection(
+            execution.Id,
+            step.Id,
+            approval.Id,
+            "Revise the idea.",
+            DomainTestData.At(9)));
+
+        Assert.Equal(ProductionState.Cancelled, production.State);
+        Assert.Equal(WorkflowStepStatus.Cancelled, step.Status);
+    }
+
+    [Fact]
     public void Cancelled_production_cancels_waiting_work_and_rejects_future_progress()
     {
         var production = CreateProduction();

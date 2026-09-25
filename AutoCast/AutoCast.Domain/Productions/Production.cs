@@ -592,6 +592,74 @@ public sealed class Production
         Touch(timestamp);
     }
 
+    /// <summary>
+    /// Fails the workflow step that was paused awaiting the given approval after that approval was
+    /// rejected. The domain does not model a distinct "rejected" workflow status; a rejection is
+    /// therefore treated as a terminal, non-retryable step failure (EPIC-WF TASK-WF-08). Call this
+    /// immediately after <see cref="DecideApproval"/> records an <see cref="ApprovalDecision.Rejected"/>
+    /// decision for the same approval, within the same load/save cycle.
+    /// </summary>
+    /// <param name="executionId">The workflow execution owning the paused step.</param>
+    /// <param name="stepId">The step that was waiting for the rejected approval.</param>
+    /// <param name="approvalId">The approval that was rejected; must be the currently pending approval.</param>
+    /// <param name="reason">A sanitized, user-safe summary of the rejection.</param>
+    /// <param name="changedAtUtc">The UTC time of the rejection.</param>
+    /// <returns>The immutable audit record for the rejection-triggered failure.</returns>
+    /// <exception cref="DomainRuleViolationException">
+    /// Thrown when the approval was not recorded as rejected, or the production is no longer waiting
+    /// on this exact approval/step pair (for example, it was already cancelled).
+    /// </exception>
+    public ProductionStateTransition FailWorkflowStepAfterApprovalRejection(
+        Guid executionId,
+        Guid stepId,
+        Guid approvalId,
+        string reason,
+        DateTimeOffset changedAtUtc)
+    {
+        var timestamp = EnsureTouchable(changedAtUtc);
+        var approval = GetApproval(approvalId);
+        if (approval.Decision != ApprovalDecision.Rejected)
+        {
+            throw new DomainRuleViolationException("Only a rejected approval can fail its waiting workflow step.");
+        }
+
+        if (State != ProductionState.WaitingForApproval ||
+            PendingApprovalId != approvalId ||
+            PendingApprovalWorkflowStepId != stepId)
+        {
+            throw new DomainRuleViolationException("The production is no longer waiting on this approval step.");
+        }
+
+        var resumeState = ApprovalWaitResumeState
+            ?? throw new DomainRuleViolationException("The production has no state to resume after approval.");
+        var normalizedReason = DomainGuard.RequiredText(reason, nameof(reason), 2048);
+        var execution = GetWorkflow(executionId);
+        var step = execution.GetStep(stepId);
+        var transition = CreateStateTransition(
+            ProductionState.WaitingForApproval,
+            ProductionState.Failed,
+            ProductionStateTransitionKind.ApprovalRejected,
+            step.Id,
+            null,
+            approval.Id,
+            normalizedReason,
+            false,
+            timestamp);
+        execution.FailStepAfterApprovalRejection(step, normalizedReason, timestamp);
+        FailedStage = resumeState;
+        FailedWorkflowStepId = step.Id;
+        FailureReason = normalizedReason;
+        FailedAtUtc = timestamp;
+        Retryable = false;
+        State = ProductionState.Failed;
+        ApprovalWaitResumeState = null;
+        PendingApprovalId = null;
+        PendingApprovalWorkflowStepId = null;
+        StateTransitionEntries.Add(transition);
+        Touch(timestamp);
+        return transition;
+    }
+
     public void InvalidateApprovals(
         ApprovalGate gate,
         int artifactVersion,
