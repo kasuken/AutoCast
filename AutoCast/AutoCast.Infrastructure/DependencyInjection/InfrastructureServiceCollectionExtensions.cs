@@ -1,5 +1,6 @@
 using AutoCast.Application.Abstractions;
 using AutoCast.Application.Channels;
+using AutoCast.Application.Planning;
 using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Persistence;
@@ -51,6 +52,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IChannelService, ChannelService>();
         services.AddScoped<IChannelReadinessService, ChannelReadinessService>();
         services.AddScoped<IYouTubeConnectionStatusProvider, NotYetConnectedYouTubeConnectionStatusProvider>();
+        services.AddScoped<IContentCalendarService, ContentCalendarService>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
