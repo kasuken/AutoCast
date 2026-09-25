@@ -9,14 +9,17 @@ internal static class DomainTestData
         Channel.Create(
             ownerUserId,
             CreateProfileSettings(),
-            new ChannelStrategySettings(
-                ["science"],
-                ["misinformation"],
-                ["Cite factual claims"],
-                ["https://example.org"],
-                ["Publish helpful explainers"],
-                "Clear and engaging"),
+            CreateStrategySettings(),
             createdAtUtc ?? At(0));
+
+    public static ChannelStrategySettings CreateStrategySettings(string styleGuidance = "Clear and engaging") =>
+        new(
+            ["science"],
+            ["misinformation"],
+            ["Cite factual claims"],
+            ["https://example.org"],
+            ["Publish helpful explainers"],
+            styleGuidance);
 
     public static ChannelProfileSettings CreateProfileSettings(string channelName = "Science Explained") =>
         new(

@@ -1,4 +1,5 @@
 using AutoCast.Application.Abstractions;
+using AutoCast.Application.Channels;
 using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Persistence;
@@ -47,6 +48,9 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IChannelRepository, EfChannelRepository>();
         services.AddScoped<IWorkflowExecutionRepository, EfWorkflowExecutionRepository>();
+        services.AddScoped<IChannelService, ChannelService>();
+        services.AddScoped<IChannelReadinessService, ChannelReadinessService>();
+        services.AddScoped<IYouTubeConnectionStatusProvider, NotYetConnectedYouTubeConnectionStatusProvider>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
