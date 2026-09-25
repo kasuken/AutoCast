@@ -1,0 +1,176 @@
+@page "/calendar"
+@attribute [Authorize]
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>AutoCast &bull; Editorial Content Calendar</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">STRATEGIC CADENCE</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">3 VIDEOS PER WEEK</span>
+        </div>
+        <MudText Typo="Typo.h4" Style="font-weight: 800; color: #F8FAFC;">
+            Content Calendar
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Autonomous release schedule aligned to channel audience retention peaks (Tue, Thu, Sat at 18:00 UTC).
+        </MudText>
+    </div>
+
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="@OpenNewProductionModalAsync"
+               Class="rounded-lg font-weight-bold">
+        Schedule Slot
+    </MudButton>
+</div>
+
+<!-- Calendar Slots Grid -->
+<MudGrid Spacing="3">
+    @foreach (var slot in _upcomingSlots)
+    {
+        var linkedProd = _productions.FirstOrDefault(p => p.TargetPublishDateUtc.Date == slot.Date.Date);
+
+        <MudItem xs="12" md="4">
+            <MudCard Elevation="0" Class="glass-panel pa-4 h-100 d-flex flex-column justify-space-between"
+                     Style="@(linkedProd != null ? "border-color: rgba(0, 180, 250, 0.35) !important;" : "border-style: dashed !important;")">
+                <div>
+                    <!-- Date Header -->
+                    <div class="d-flex align-center justify-space-between mb-3">
+                        <div>
+                            <MudText Typo="Typo.h6" Style="font-weight: 700; color: #F8FAFC;">@slot.DayOfWeekName</MudText>
+                            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">@slot.Date.ToString("MMMM dd, yyyy")</span>
+                        </div>
+                        <span class="font-mono text-caption" style="color: #64748B;">18:00 UTC</span>
+                    </div>
+
+                    @if (linkedProd != null)
+                    {
+                        <!-- Slot Filled with Production -->
+                        <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                            <div class="d-flex align-center justify-space-between mb-2">
+                                <MudChip T="string" Size="Size.Small" Color="@GetChipColor(linkedProd.CurrentState)" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
+                                    @linkedProd.CurrentState.GetDisplayName()
+                                </MudChip>
+                                <span class="font-mono text-caption" style="color: #94A3B8;">@linkedProd.ProgressPercentage%</span>
+                            </div>
+
+                            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC; line-height: 1.3;" Class="mb-1">
+                                @linkedProd.Title
+                            </MudText>
+
+                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
+                                @linkedProd.TopicAngle
+                            </MudText>
+
+                            <MudProgressLinear Color="Color.Primary" Value="@linkedProd.ProgressPercentage" Class="rounded" Style="height: 4px;" />
+                        </div>
+                    }
+                    else
+                    {
+                        <!-- Empty Available Slot -->
+                        <div class="p-5 text-center rounded-lg mb-3" style="background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.1);">
+                            <MudIcon Icon="@Icons.Material.Filled.EventAvailable" Color="Color.Default" Size="Size.Medium" Class="mb-2" />
+                            <MudText Typo="Typo.body2" Style="color: #94A3B8;">Open Publishing Slot</MudText>
+                            <MudText Typo="Typo.caption" Style="color: #64748B; display: block;" Class="mt-1">
+                                Autonomous topic synthesis will auto-fill 48 hours prior.
+                            </MudText>
+                        </div>
+                    }
+                </div>
+
+                <div class="pt-2 border-t d-flex align-center justify-space-between" style="border-color: rgba(255, 255, 255, 0.06) !important;">
+                    @if (linkedProd != null)
+                    {
+                        <span class="font-mono text-caption" style="color: #64748B;">Ready for upload</span>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => InspectProduction(linkedProd))" Class="font-mono text-caption">
+                            Inspect
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="@OpenNewProductionModalAsync" Class="font-mono text-caption">
+                            Generate Topic
+                        </MudButton>
+                    }
+                </div>
+            </MudCard>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    private List<ProductionItem> _productions = [];
+
+    private record CalendarSlot(DateTime Date, string DayOfWeekName);
+    private readonly List<CalendarSlot> _upcomingSlots = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        GenerateUpcomingSlots();
+        await LoadDataAsync();
+    }
+
+    private void GenerateUpcomingSlots()
+    {
+        var current = DateTime.Today;
+        while (_upcomingSlots.Count < 6)
+        {
+            if (current.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Saturday)
+            {
+                _upcomingSlots.Add(new CalendarSlot(current, current.DayOfWeek.ToString()));
+            }
+            current = current.AddDays(1);
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _productions = (await ProductionService.GetProductionsAsync()).ToList();
+    }
+
+    private async Task InspectProduction(ProductionItem prod)
+    {
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        {
+            { x => x.Production, prod }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true
+        };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(prod.Title, parameters, options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OpenNewProductionModalAsync()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.NewProductionDialog>("Schedule Production", options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private Color GetChipColor(ProductionState state) => state switch
+    {
+        ProductionState.Published => Color.Success,
+        ProductionState.Scheduled => Color.Tertiary,
+        ProductionState.Rendering => Color.Warning,
+        ProductionState.ScriptReview => Color.Warning,
+        ProductionState.Failed => Color.Error,
+        _ => Color.Primary
+    };
+}

@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: autocast
+      POSTGRES_USER: autocast
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Compose}
+    ports:
+      - "5432:5432"
+    volumes:
+      - autocast-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autocast -d autocast"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  autocast-postgres-data:

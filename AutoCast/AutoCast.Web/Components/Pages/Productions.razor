@@ -1,0 +1,231 @@
+@page "/productions"
+@page "/productions/{Id:guid}"
+@attribute [Authorize]
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>AutoCast &bull; Productions Pipeline</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">LIFECYCLE ORCHESTRATION</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">11-STAGE STATE MACHINE</span>
+        </div>
+        <MudText Typo="Typo.h4" Style="font-weight: 800; color: #F8FAFC;">
+            Productions Hub
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Track, inspect, retry, and review every content piece across its full lifecycle from idea generation to YouTube upload.
+        </MudText>
+    </div>
+
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="@OpenNewProductionModalAsync"
+               Class="rounded-lg font-weight-bold">
+        New Production
+    </MudButton>
+</div>
+
+<!-- State Machine Pipeline Stepper Filter -->
+<AutoCast.Web.Components.Production.ProductionPipelineStepper 
+    Title="FILTER BY STATE MACHINE STAGE"
+    SelectedState="@_filterState"
+    StageCounts="@_stageCounts"
+    OnStateSelected="@HandleStageFilterChanged" />
+
+<!-- Search and Filter Bar -->
+<div class="glass-panel pa-3 mb-4 d-flex flex-column flex-sm-row align-center justify-space-between gap-3">
+    <div class="d-flex align-center gap-2 flex-wrap">
+        <MudChip T="string"
+                 Variant="@(!_filterState.HasValue ? Variant.Filled : Variant.Outlined)"
+                 Color="Color.Primary"
+                 Size="Size.Small"
+                 OnClick="@(() => _filterState = null)">
+            All (@_productions.Count)
+        </MudChip>
+        <MudChip T="string"
+                 Variant="@(_filterState == ProductionState.Rendering ? Variant.Filled : Variant.Outlined)"
+                 Color="Color.Warning"
+                 Size="Size.Small"
+                 OnClick="@(() => _filterState = ProductionState.Rendering)">
+            Rendering (@_stageCounts.GetValueOrDefault(ProductionState.Rendering))
+        </MudChip>
+        <MudChip T="string"
+                 Variant="@(_filterState == ProductionState.ScriptReview ? Variant.Filled : Variant.Outlined)"
+                 Color="Color.Warning"
+                 Size="Size.Small"
+                 OnClick="@(() => _filterState = ProductionState.ScriptReview)">
+            Review Needed (@_stageCounts.GetValueOrDefault(ProductionState.ScriptReview))
+        </MudChip>
+        <MudChip T="string"
+                 Variant="@(_filterState == ProductionState.Published ? Variant.Filled : Variant.Outlined)"
+                 Color="Color.Success"
+                 Size="Size.Small"
+                 OnClick="@(() => _filterState = ProductionState.Published)">
+            Published (@_stageCounts.GetValueOrDefault(ProductionState.Published))
+        </MudChip>
+    </div>
+
+    <MudTextField @bind-Value="@_searchQuery"
+                  Placeholder="Filter productions..."
+                  Adornment="Adornment.Start"
+                  AdornmentIcon="@Icons.Material.Filled.Search"
+                  Variant="Variant.Outlined"
+                  Margin="Margin.Dense"
+                  Class="font-mono"
+                  Style="max-width: 280px;" />
+</div>
+
+<!-- Production Cards Grid -->
+<MudGrid Spacing="3">
+    @foreach (var prod in _filteredProductions)
+    {
+        <MudItem xs="12" md="6" lg="4">
+            <MudCard Elevation="0" Class="glass-panel pa-4 h-100 d-flex flex-column justify-space-between cursor-pointer"
+                     Style="@(prod.RequiresApproval ? "border-color: rgba(245, 158, 11, 0.4) !important;" : "")"
+                     @onclick="@(() => InspectProduction(prod))">
+                <div>
+                    <!-- Top Stage & Format -->
+                    <div class="d-flex align-center justify-space-between mb-2">
+                        <MudChip T="string" Size="Size.Small" Color="@GetChipColor(prod.CurrentState)" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 20px; font-size: 0.68rem;">
+                            @prod.CurrentState.GetDisplayName()
+                        </MudChip>
+                        <span class="font-mono text-caption" style="color: #64748B;">@prod.Format</span>
+                    </div>
+
+                    <!-- Title -->
+                    <MudText Typo="Typo.h6" Style="font-weight: 700; color: #F8FAFC; line-height: 1.3;" Class="mb-2">
+                        @prod.Title
+                    </MudText>
+
+                    @if (!string.IsNullOrEmpty(prod.TopicAngle))
+                    {
+                        <MudText Typo="Typo.body2" Style="color: #94A3B8; font-size: 0.8125rem;" Class="mb-3">
+                            @prod.TopicAngle
+                        </MudText>
+                    }
+
+                    <!-- Active Step / Job Info -->
+                    <div class="p-2 mb-3 rounded" style="background: rgba(0, 180, 250, 0.05); border: 1px solid rgba(0, 180, 250, 0.15);">
+                        <div class="d-flex align-center gap-2">
+                            @if (prod.CurrentState.IsActive())
+                            {
+                                <span class="status-pulse-dot"></span>
+                            }
+                            <MudText Typo="Typo.caption" Class="font-mono" Style="@($"color: {(prod.RequiresApproval ? "#FBBF24" : "#BAE6FD")};")">
+                                @prod.CurrentJobName
+                            </MudText>
+                        </div>
+                        <MudProgressLinear Color="@GetProgressColor(prod.CurrentState)" Value="@prod.ProgressPercentage" Class="rounded mt-2" Style="height: 4px;" />
+                    </div>
+                </div>
+
+                <!-- Footer & Metadata -->
+                <div class="pt-2 border-t d-flex align-center justify-space-between" style="border-color: rgba(255, 255, 255, 0.06) !important;">
+                    <div class="font-mono text-caption" style="color: #64748B;">
+                        Release: @prod.TargetPublishDateUtc.ToString("MMM dd")
+                    </div>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward" Class="font-mono text-caption" OnClick="@(() => InspectProduction(prod))">
+                        Inspect
+                    </MudButton>
+                </div>
+            </MudCard>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private List<ProductionItem> _productions = [];
+    private ProductionState? _filterState;
+    private string _searchQuery = string.Empty;
+    private Dictionary<ProductionState, int> _stageCounts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+        if (Id.HasValue)
+        {
+            var target = _productions.FirstOrDefault(p => p.Id == Id.Value);
+            if (target != null)
+            {
+                await InspectProduction(target);
+            }
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _productions = (await ProductionService.GetProductionsAsync()).ToList();
+        _stageCounts = _productions
+            .GroupBy(p => p.CurrentState)
+            .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    private List<ProductionItem> _filteredProductions => _productions
+        .Where(p => !_filterState.HasValue || p.CurrentState == _filterState.Value)
+        .Where(p => string.IsNullOrWhiteSpace(_searchQuery) 
+                    || p.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+                    || p.TopicAngle.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private void HandleStageFilterChanged(ProductionState? state)
+    {
+        _filterState = state;
+    }
+
+    private async Task InspectProduction(ProductionItem item)
+    {
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        {
+            { x => x.Production, item }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true
+        };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(item.Title, parameters, options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OpenNewProductionModalAsync()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.NewProductionDialog>("New Production", options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private Color GetChipColor(ProductionState state) => state switch
+    {
+        ProductionState.Published => Color.Success,
+        ProductionState.Scheduled => Color.Tertiary,
+        ProductionState.Rendering => Color.Warning,
+        ProductionState.ScriptReview => Color.Warning,
+        ProductionState.Failed => Color.Error,
+        _ => Color.Primary
+    };
+
+    private Color GetProgressColor(ProductionState state) => state switch
+    {
+        ProductionState.Published => Color.Success,
+        ProductionState.Failed => Color.Error,
+        ProductionState.ScriptReview => Color.Warning,
+        _ => Color.Primary
+    };
+}

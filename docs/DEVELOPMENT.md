@@ -1,0 +1,93 @@
+# Development guide
+
+## Solution layout
+
+The solution is in `AutoCast/AutoCast.sln`.
+
+| Project | Responsibility | References |
+| --- | --- | --- |
+| `AutoCast.Domain` | Vendor-independent domain model and business rules | None |
+| `AutoCast.Application` | Use cases and application contracts | Domain |
+| `AutoCast.Infrastructure` | PostgreSQL, EF Core, Identity persistence, and database readiness | Domain, Application |
+| `AutoCast.Providers` | Adapters for external AI and media providers | Domain, Application |
+| `AutoCast.Workers` | Background-job process and its composition root | Application, Infrastructure, Providers |
+| `AutoCast.Web` | Blazor UI, Identity pages, and web composition root | Application, Infrastructure, Providers |
+| `AutoCast.Tests` | Unit and isolated PostgreSQL integration tests | Projects under test |
+
+Keep provider SDK types and persistence concerns out of `AutoCast.Domain` and `AutoCast.Application`. `AutoCast.Web` and `AutoCast.Workers` are composition roots.
+
+## Prerequisites
+
+- .NET SDK `10.0.401` (pinned by the repository `global.json`)
+- Docker Engine with Docker Compose
+- PowerShell for the commands below
+
+## Start the local database and web app
+
+The database password is generated locally and is never stored in the repository. The connection string is kept in ASP.NET Core user secrets.
+
+```powershell
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString("N")
+docker compose up -d postgres
+
+$connectionString = "Host=localhost;Port=5432;Database=autocast;Username=autocast;Password=$env:POSTGRES_PASSWORD"
+dotnet user-secrets set "ConnectionStrings:AutoCast" $connectionString --project AutoCast\AutoCast.Web
+
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+dotnet tool restore
+dotnet ef database update --project AutoCast\AutoCast.Infrastructure --startup-project AutoCast\AutoCast.Web
+dotnet run --project AutoCast\AutoCast.Web
+```
+
+The app requires `ConnectionStrings:AutoCast` and validates the setting at startup without echoing its value. `/health/ready` reports PostgreSQL readiness. To stop the local database, run `docker compose stop postgres`; its local named volume is retained.
+
+For hosted environments, inject `ConnectionStrings__AutoCast` from the platform's secret store. Do not put connection strings, provider credentials, or tokens in `appsettings*.json`, source control, logs, or command-line arguments in deployment automation.
+
+## Domain aggregates and artifacts
+
+`Channel` owns its profile, strategy, calendar, ideas, provider configurations, analytics, and editorial memory. `Production` owns the selected idea and its independently versioned research, scripts, assets, renders, thumbnails, publication metadata, publication record, approvals, and workflow executions. The PostgreSQL mapping enforces the channel/production ownership boundary, unique per-owner channel, unique aggregate versions and workflow attempts, and optimistic concurrency on `Channel`, `Production`, and `WorkflowExecution`.
+
+### Production state machine
+
+A new production starts at `Idea`. Advance it with `Production.AdvanceState`, which permits only the next stage and requires a completed workflow step as provenance. State changes are append-only `ProductionStateTransition` records with UTC timestamps, aggregate versions, and workflow-step references; callers cannot set the lifecycle state directly.
+
+`FailWorkflowStep` records `Failed` while retaining the last successful state, failed stage, retry eligibility, and a safe failure summary. Pass a concise, sanitized reason—never exception dumps, provider response bodies, or credentials. `RetryFailedWorkflowStep` creates the next attempt of that exact failed step and resumes its stage. `WaitWorkflowStepForApproval` records an approval pause without failing the production; an approved decision resumes the paused stage. `CancelProduction` is terminal and cancels active, queued, and approval-waiting workflow executions.
+
+Create schema changes with EF Core migrations from the repository root:
+
+```powershell
+dotnet ef migrations add <MigrationName> --project AutoCast\AutoCast.Infrastructure --startup-project AutoCast\AutoCast.Web
+dotnet ef database update --project AutoCast\AutoCast.Infrastructure --startup-project AutoCast\AutoCast.Web
+```
+
+Topic, research, script, script-review, and publication-metadata artifacts use typed JSON contracts with `schemaVersion: 1`. Deserialize with `ArtifactJsonSerializer`; it validates required fields, ownership references within each artifact, enum values, UTC timestamps, supported schema version, and rejects unknown JSON fields instead of silently accepting schema drift. Enum values are camel-case strings. Fixture examples live in `AutoCast\AutoCast.Tests\Domain\Fixtures`; add a fixture and round-trip/invalid-input tests when changing a contract. Persisted generated files belong in Blob Storage at the production's canonical asset path; domain and application records store metadata and references, not file bytes or provider secrets.
+
+## Build and test
+
+Run from the repository root:
+
+```powershell
+dotnet restore AutoCast\AutoCast.sln
+dotnet build AutoCast\AutoCast.sln --configuration Release --no-restore
+dotnet test AutoCast\AutoCast.sln --configuration Release --no-build
+dotnet format AutoCast\AutoCast.sln --verify-no-changes --no-restore
+dotnet list AutoCast\AutoCast.sln package --vulnerable --include-transitive
+```
+
+The unit tests need no provider credentials or database. PostgreSQL integration tests run against a disposable Testcontainers database; Docker must be available. Run only those tests with `dotnet test AutoCast\AutoCast.sln --filter "Category=Integration"`. A named test can be selected with `dotnet test AutoCast\AutoCast.sln --filter "FullyQualifiedName~TestName"`.
+
+The CI workflow runs restore, Release build, tests, formatting verification, NuGet vulnerability reporting, and pull-request dependency review. Require the **Build and test** and **Dependency review** checks in branch protection for `main`; GitHub branch protection is configured in repository settings, not in this source tree. Each CI command is a required step, so a failing build, test, formatting check, or dependency review fails its check.
+
+## Identity
+
+Registration and sign-in are available at `/Identity/Account/Register` and `/Identity/Account/Login`. The application routes require an authenticated account; the navigation provides account management and an antiforgery-protected sign-out action. Account confirmation is disabled until an email delivery provider is configured. Password complexity and failed-attempt lockout are enabled in the web composition root.
+
+## Browser smoke checks
+
+Use the configured Playwright MCP browser after starting the web app:
+
+1. Open the app in a private browser context and verify a private route redirects to the Identity login page.
+2. Register a local test account, sign in, and verify the control deck loads. Sign out and verify the private route is protected again.
+3. At desktop width and a mobile viewport, verify the primary navigation remains usable, the menu button has an accessible name, and no content is hidden behind the telemetry bar.
+4. Use only the keyboard to reach the skip link, primary navigation, account controls, and page actions; confirm visible focus indicators and that the skip link moves focus to the main content.
+5. Trigger a page or shell loading failure in a test environment and verify an actionable error state and retry control are presented.

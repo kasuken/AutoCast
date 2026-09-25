@@ -1,6 +1,28 @@
 ﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)"/>
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <Authorizing>
+                <MudContainer MaxWidth="MaxWidth.Small" Class="pa-8">
+                    <div role="status" aria-live="polite">
+                        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                        <MudText Class="mt-3">Verifying your session...</MudText>
+                    </div>
+                </MudContainer>
+            </Authorizing>
+            <NotAuthorized>
+                <MudContainer MaxWidth="MaxWidth.Small" Class="pa-8">
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                        Sign in to access the AutoCast command deck.
+                    </MudAlert>
+                    <MudButton Href="/Identity/Account/Login"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Class="mt-4">
+                        Sign in
+                    </MudButton>
+                </MudContainer>
+            </NotAuthorized>
+        </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1"/>
     </Found>
 </Router>

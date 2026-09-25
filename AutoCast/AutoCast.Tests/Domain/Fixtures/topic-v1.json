@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "artifactVersion": 1,
+  "topic": "How rainbows form",
+  "angle": "Explain the physics behind a rainbow using a single raindrop as a guide.",
+  "targetAudience": "Curious general audiences",
+  "rationale": "A familiar natural phenomenon makes refraction and dispersion easy to visualize.",
+  "expectedDurationSeconds": 600,
+  "createdAtUtc": "2026-09-25T12:00:00Z",
+  "provenance": {
+    "kind": "generated",
+    "source": null,
+    "providerName": "FixtureProvider",
+    "model": "fixture-model",
+    "promptVersion": "topics-v1"
+  }
+}

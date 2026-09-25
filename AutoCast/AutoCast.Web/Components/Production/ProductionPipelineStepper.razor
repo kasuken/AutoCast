@@ -1,0 +1,112 @@
+@namespace AutoCast.Web.Components.Production
+
+<div class="glass-panel pa-3 mb-4">
+    <div class="d-flex align-center justify-space-between mb-2 px-2">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.LinearScale" Size="Size.Small" Color="Color.Primary" />
+            <MudText Typo="Typo.caption" Class="font-mono text-uppercase" Style="color: var(--autocast-cyan); letter-spacing: 0.1em; font-weight: 700;">
+                @(Title ?? "AUTONOMOUS PRODUCTION STATE MACHINE")
+            </MudText>
+        </div>
+        @if (ShowFilterReset && SelectedState.HasValue)
+        {
+            <MudButton Size="Size.Small"
+                       Variant="Variant.Text"
+                       Color="Color.Default"
+                       OnClick="@(() => OnStateSelected.InvokeAsync(null))"
+                       Class="text-caption">
+                Clear filter (Showing: @SelectedState.Value.GetDisplayName())
+            </MudButton>
+        }
+    </div>
+
+    <div class="state-machine-track">
+        @foreach (var stage in _stages)
+        {
+            var isCurrent = CurrentState.HasValue && CurrentState.Value == stage.State;
+            var isPassed = CurrentState.HasValue && (int)CurrentState.Value > (int)stage.State;
+            var isSelected = SelectedState.HasValue && SelectedState.Value == stage.State;
+            var count = StageCounts?.GetValueOrDefault(stage.State) ?? 0;
+
+            var nodeClass = "state-node";
+            if (isCurrent || isSelected) nodeClass += " active";
+            else if (isPassed) nodeClass += " completed";
+            else nodeClass += " pending";
+
+            <div class="@nodeClass" @onclick="@(() => HandleClick(stage.State))" title="@stage.Description">
+                <div class="state-node-circle">
+                    @if (isPassed)
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Style="font-size: 16px;" />
+                    }
+                    else if (isCurrent)
+                    {
+                        <span class="status-pulse-dot"></span>
+                    }
+                    else
+                    {
+                        <span>@(stage.Order)</span>
+                    }
+                </div>
+                <div class="state-node-label">
+                    @stage.ShortName
+                    @if (count > 0)
+                    {
+                        <div class="font-mono mt-1" style="color: var(--autocast-cyan); font-size: 0.65rem;">
+                            (@count)
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public ProductionState? CurrentState { get; set; }
+
+    [Parameter]
+    public ProductionState? SelectedState { get; set; }
+
+    [Parameter]
+    public Dictionary<ProductionState, int>? StageCounts { get; set; }
+
+    [Parameter]
+    public bool ShowFilterReset { get; set; } = true;
+
+    [Parameter]
+    public EventCallback<ProductionState?> OnStateSelected { get; set; }
+
+    private record StageDefinition(ProductionState State, int Order, string ShortName, string Description);
+
+    private readonly List<StageDefinition> _stages =
+    [
+        new(ProductionState.Idea, 1, "Idea", "Topic candidate synthesized from strategy"),
+        new(ProductionState.Researching, 2, "Research", "Structured sources, facts, and claims"),
+        new(ProductionState.ScriptDraft, 3, "Draft", "Hook, intro, sections, cta script"),
+        new(ProductionState.ScriptReview, 4, "Review", "Independent AI quality and originality check"),
+        new(ProductionState.ScriptReady, 5, "Ready", "Final script ready for audio/visual production"),
+        new(ProductionState.Rendering, 6, "Render", "Wan 2.2 on RunPod scene generation"),
+        new(ProductionState.VideoReady, 7, "Assembled", "Full video assembled and validated"),
+        new(ProductionState.MetadataReady, 8, "Metadata", "Titles, tags, description, thumbnail"),
+        new(ProductionState.Uploading, 9, "Upload", "YouTube resumable upload underway"),
+        new(ProductionState.Scheduled, 10, "Scheduled", "Release date set on YouTube"),
+        new(ProductionState.Published, 11, "Published", "Live on YouTube with telemetry")
+    ];
+
+    private async Task HandleClick(ProductionState state)
+    {
+        if (SelectedState == state)
+        {
+            await OnStateSelected.InvokeAsync(null);
+        }
+        else
+        {
+            await OnStateSelected.InvokeAsync(state);
+        }
+    }
+}

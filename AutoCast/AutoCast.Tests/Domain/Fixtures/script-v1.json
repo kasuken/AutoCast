@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "versionNumber": 1,
+  "hook": "A rainbow is not actually an object in the sky. So why does it appear?",
+  "intro": "Follow one beam of sunlight as it travels through a raindrop.",
+  "sections": [
+    {
+      "id": "70d2317b-60c3-430d-8dda-ce9ef9421b6e",
+      "order": 1,
+      "title": "Entering the droplet",
+      "narration": "When sunlight enters a raindrop, it slows and bends. This change in direction is called refraction.",
+      "visualDirection": "Show a ray of white sunlight bending as it crosses the curved surface of a clear droplet."
+    },
+    {
+      "id": "a98a958e-0ff0-4d34-919d-38a918d6aa86",
+      "order": 2,
+      "title": "Separating the colors",
+      "narration": "Different wavelengths bend by slightly different amounts, spreading white light into its component colors.",
+      "visualDirection": "Separate the light into a clean spectrum while keeping the droplet centered."
+    }
+  ],
+  "conclusion": "A rainbow is the combined effect of countless droplets sending separated colors toward your eyes.",
+  "callToAction": "Subscribe for more short explanations of everyday science.",
+  "generatedAtUtc": "2026-09-25T12:10:00Z"
+}

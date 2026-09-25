@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "artifactVersion": 1,
+  "reviewNumber": 1,
+  "disposition": "pass",
+  "reviewer": "FixtureReviewer",
+  "reviewedAtUtc": "2026-09-25T12:12:00Z",
+  "findings": [
+    {
+      "scriptSectionId": "70d2317b-60c3-430d-8dda-ce9ef9421b6e",
+      "severity": "medium",
+      "disposition": "addressed",
+      "description": "Clarified the relationship between slowing light and refraction.",
+      "recommendedCorrection": "State that light changes direction as it enters the droplet."
+    }
+  ]
+}

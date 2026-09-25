@@ -1,0 +1,115 @@
+@namespace AutoCast.Web.Components.Production
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<MudDialog Class="glass-panel-accent" Style="background: #0D1424 !important; border: 1px solid rgba(0, 180, 250, 0.3) !important; max-width: 600px;">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Initiate AutoCast Production</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-4" Style="color: #94A3B8;">
+            Provide a topic or let AutoCast synthesize an angle from your channel strategy and recent high-performing video benchmarks.
+        </MudText>
+
+        <MudTextField @bind-Value="@_topic"
+                      Label="Content Topic / Working Title"
+                      Placeholder="e.g. Why Teams Are Ditching Kubernetes for Serverless GPU Swarms"
+                      Variant="Variant.Outlined"
+                      Required="true"
+                      Class="mb-3"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Lightbulb" />
+
+        <MudTextField @bind-Value="@_angle"
+                      Label="Editorial Angle &amp; Narrative Thesis"
+                      Placeholder="e.g. Focus on cold-start latency, developer ergonomics, and total cost of ownership"
+                      Variant="Variant.Outlined"
+                      Lines="3"
+                      Class="mb-3" />
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudDatePicker Label="Target Publishing Date"
+                               @bind-Date="@_targetDate"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" Label="Target Duration" @bind-Value="@_durationMinutes" Variant="Variant.Outlined">
+                    <MudSelectItem Value="6">6 minutes (Quick Deep Dive)</MudSelectItem>
+                    <MudSelectItem Value="8">8 minutes (Standard Explainer)</MudSelectItem>
+                    <MudSelectItem Value="10">10 minutes (Full Architectural Breakdown)</MudSelectItem>
+                    <MudSelectItem Value="12">12 minutes (Comprehensive Masterclass)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+
+        <div class="p-3 mt-3 rounded-lg" style="background: rgba(0, 180, 250, 0.05); border: 1px solid rgba(0, 180, 250, 0.15);">
+            <div class="d-flex align-center gap-2 mb-1">
+                <MudIcon Icon="@Icons.Material.Filled.Bolt" Size="Size.Small" Color="Color.Primary" />
+                <MudText Typo="Typo.caption" Style="color: #BAE6FD; font-weight: 700;">AUTONOMOUS ORCHESTRATION PIPELINE</MudText>
+            </div>
+            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;">
+                AutoCast will automatically launch: ResearchTopicJob &rarr; GenerateScriptJob &rarr; ReviewScriptJob &rarr; GenerateAudioJob &rarr; Wan 2.2 Scene Renders on RunPod &rarr; Assembly &rarr; Metadata &rarr; YouTube Upload.
+            </MudText>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Cancel" Color="Color.Default" Variant="Variant.Text">Cancel</MudButton>
+        <MudButton OnClick="@SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(string.IsNullOrWhiteSpace(_topic) || _isSubmitting)"
+                   StartIcon="@Icons.Material.Filled.RocketLaunch">
+            @if (_isSubmitting)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                <span>Launching...</span>
+            }
+            else
+            {
+                <span>Start Production</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
+
+    private string _topic = string.Empty;
+    private string _angle = string.Empty;
+    private DateTime? _targetDate = DateTime.Today.AddDays(3);
+    private int _durationMinutes = 8;
+    private bool _isSubmitting;
+
+    private void Cancel() => MudDialog?.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_topic)) return;
+
+        _isSubmitting = true;
+        try
+        {
+            var date = _targetDate.HasValue ? DateTime.SpecifyKind(_targetDate.Value, DateTimeKind.Utc) : DateTime.UtcNow.AddDays(3);
+            var production = await ProductionService.TriggerNewProductionAsync(_topic, _angle, date);
+            Snackbar.Add($"Production '{production.Title}' initialized! ResearchTopicJob is running.", Severity.Success);
+            MudDialog?.Close(DialogResult.Ok(production));
+            Navigation.NavigateTo($"/productions/{production.Id}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to start production: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+}

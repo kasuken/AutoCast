@@ -1,0 +1,300 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - toolbar [ref=e4]:
+      - button [ref=e5] [cursor=pointer]
+      - link [ref=e10] [cursor=pointer]:
+        - /url: /
+        - img "AutoCast" [ref=e11]
+      - separator [ref=e12]
+      - generic [ref=e16]:
+        - generic [ref=e17]:
+          - paragraph [ref=e18]: TechPulse AI Studio
+          - generic "YouTube Channel Linked" [ref=e19]
+        - text: "@TechPulseAI • 52’400 subscribers"
+      - generic [ref=e20]:
+        - generic [ref=e21]: PIPELINE ACTIVE
+        - button "Review Mode" [ref=e26] [cursor=pointer]
+      - generic [ref=e31]:
+        - link "Pending Approvals" [ref=e32] [cursor=pointer]:
+          - /url: /approvals
+        - status [ref=e37]: "1"
+      - button "New Production" [ref=e38] [cursor=pointer]
+  - complementary [ref=e44]:
+    - generic [ref=e45]:
+      - generic [ref=e47]:
+        - generic [ref=e48]: COMMAND DECK
+        - generic [ref=e49]: ON AIR
+      - navigation [ref=e50]:
+        - link "Control Deck" [ref=e52] [cursor=pointer]:
+          - /url: /
+        - link "Productions" [ref=e58] [cursor=pointer]:
+          - /url: /productions
+        - link "Approvals 1" [ref=e64] [cursor=pointer]:
+          - /url: /approvals
+          - generic [ref=e72]:
+            - generic [ref=e73]: Approvals
+            - generic [ref=e74]: "1"
+        - link "Content Calendar" [ref=e78] [cursor=pointer]:
+          - /url: /calendar
+        - link "Storage & Assets" [ref=e86] [cursor=pointer]:
+          - /url: /assets
+        - link "Channel & Providers" [ref=e94] [cursor=pointer]:
+          - /url: /channel
+      - generic [ref=e100]:
+        - generic [ref=e101]: WAN 2.2 / RUNPOD
+        - text: Serverless RTX 4090 pool ready
+  - generic [ref=e104]:
+    - generic [ref=e105]:
+      - generic [ref=e106]:
+        - generic [ref=e107]:
+          - generic [ref=e108]: BROADCAST PIPELINE
+          - generic [ref=e109]: AUTONOMOUS STUDIO ORCHESTRATOR
+        - heading "Control Deck" [level=3] [ref=e110]
+        - paragraph [ref=e111]: From idea to upload, automatically. Monitoring real-time generation across Wan 2.2, Claude 3.7, ElevenLabs, and YouTube.
+      - generic [ref=e112]:
+        - button "Sync Telemetry" [ref=e113] [cursor=pointer]
+        - button "Launch Production" [ref=e119] [cursor=pointer]
+    - generic [ref=e128]:
+      - generic [ref=e130]:
+        - generic [ref=e131]: ACTIVE IN PIPELINE
+        - generic [ref=e135]:
+          - heading "2" [level=3] [ref=e136]
+          - generic [ref=e137]: Autonomous
+        - generic [ref=e139]: 1 rendering, 1 drafting, 1 uploading
+      - generic [ref=e141]:
+        - generic [ref=e142]: PENDING APPROVALS
+        - generic [ref=e147]:
+          - heading "1" [level=3] [ref=e148]
+          - generic [ref=e149]: Action Needed
+        - generic [ref=e152]: Review Mode stage gate active
+      - generic [ref=e154]:
+        - generic [ref=e155]: WEEKLY CADENCE
+        - generic [ref=e160]:
+          - heading "3/3" [level=3] [ref=e161]
+          - generic [ref=e162]: 100% On Track
+        - generic [ref=e163]: 3 videos / week (Tue, Thu, Sat)
+      - generic [ref=e165]:
+        - generic [ref=e166]: ZERO-DUPLICATE INTEGRITY
+        - generic [ref=e170]:
+          - heading "98.4%" [level=3] [ref=e171]
+          - generic [ref=e172]: 0 Duplicates
+        - generic [ref=e173]: Idempotent YouTube OAuth sync
+    - generic [ref=e174]:
+      - generic [ref=e175]: LIFECYCLE PIPELINE FILTER
+      - generic [ref=e185]:
+        - generic "Topic candidate synthesized from strategy" [ref=e186] [cursor=pointer]:
+          - generic [ref=e187]: "1"
+          - generic [ref=e189]: Idea
+        - generic "Structured sources, facts, and claims" [ref=e190] [cursor=pointer]:
+          - generic [ref=e191]: "2"
+          - generic [ref=e193]: Research
+        - generic "Hook, intro, sections, cta script" [ref=e194] [cursor=pointer]:
+          - generic [ref=e195]: "3"
+          - generic [ref=e197]: Draft
+        - generic "Independent AI quality and originality check" [ref=e198] [cursor=pointer]:
+          - generic [ref=e199]: "4"
+          - generic [ref=e201]:
+            - text: Review
+            - generic [ref=e202]: (1)
+        - generic "Final script ready for audio/visual production" [ref=e203] [cursor=pointer]:
+          - generic [ref=e204]: "5"
+          - generic [ref=e206]: Ready
+        - generic "Wan 2.2 on RunPod scene generation" [ref=e207] [cursor=pointer]:
+          - generic [ref=e208]: "6"
+          - generic [ref=e210]:
+            - text: Render
+            - generic [ref=e211]: (1)
+        - generic "Full video assembled and validated" [ref=e212] [cursor=pointer]:
+          - generic [ref=e213]: "7"
+          - generic [ref=e215]: Assembled
+        - generic "Titles, tags, description, thumbnail" [ref=e216] [cursor=pointer]:
+          - generic [ref=e217]: "8"
+          - generic [ref=e219]:
+            - text: Metadata
+            - generic [ref=e220]: (1)
+        - generic "YouTube resumable upload underway" [ref=e221] [cursor=pointer]:
+          - generic [ref=e222]: "9"
+          - generic [ref=e224]: Upload
+        - generic "Release date set on YouTube" [ref=e225] [cursor=pointer]:
+          - generic [ref=e226]: "10"
+          - generic [ref=e228]:
+            - text: Scheduled
+            - generic [ref=e229]: (1)
+        - generic "Live on YouTube with telemetry" [ref=e230] [cursor=pointer]:
+          - generic [ref=e231]: "11"
+          - generic [ref=e233]:
+            - text: Published
+            - generic [ref=e234]: (1)
+    - generic [ref=e236]:
+      - generic [ref=e242]:
+        - generic [ref=e243]:
+          - generic [ref=e244]: "REVIEW GATE: SCRIPT APPROVAL"
+          - generic [ref=e247]: "Quality Score: 94/100"
+        - 'heading "The 2026 Microservices Hangover: Why Teams Are Returning to Modular Monoliths" [level=6] [ref=e248]'
+        - text: Secondary AI review passed factual checks with 1 pacing suggestion. Approval will trigger audio synthesis and Wan 2.2 scene renders.
+      - generic [ref=e249]:
+        - button "Inspect Script" [ref=e250] [cursor=pointer]
+        - button "Approve Script" [ref=e252] [cursor=pointer]
+    - generic [ref=e258]:
+      - generic [ref=e259]:
+        - generic [ref=e260]:
+          - heading "Productions in Flight" [level=6] [ref=e269]
+          - generic [ref=e270]: "5"
+        - generic [ref=e275]:
+          - textbox "Search productions, topics, or jobs..." [ref=e280]
+          - group
+      - table [ref=e283]:
+        - rowgroup [ref=e284]:
+          - row [ref=e285]:
+            - columnheader "PRODUCTION & TOPIC" [ref=e286]
+            - columnheader "STAGE" [ref=e287]
+            - columnheader "ACTIVE WORKFLOW STEP" [ref=e288]
+            - columnheader "PROGRESS" [ref=e289]
+            - columnheader "TARGET RELEASE" [ref=e290]
+            - columnheader "ACTIONS" [ref=e291]
+        - rowgroup [ref=e292]:
+          - row [ref=e293]:
+            - 'cell "How Autonomous AI Agents Are Rewriting Production Codebases 16:9 Landscape • 8 min • Wan2.2: runpod_job_w22..." [ref=e294]':
+              - generic [ref=e295]:
+                - paragraph [ref=e296] [cursor=pointer]: How Autonomous AI Agents Are Rewriting Production Codebases
+                - generic [ref=e297]:
+                  - generic [ref=e298]: 16:9 Landscape
+                  - generic [ref=e299]: •
+                  - generic [ref=e300]: 8 min
+                  - generic [ref=e301]: •
+                  - generic [ref=e302]: "Wan2.2: runpod_job_w22..."
+            - cell "Rendering (Wan 2.2)" [ref=e303]
+            - cell "GenerateVideoJob (Scene 5/8 rendering on RunPod Wan 2.2)" [ref=e307]
+            - cell "65 65%" [ref=e311]:
+              - generic [ref=e312]:
+                - progressbar [ref=e313]
+                - generic [ref=e316]: 65%
+            - cell "Sept 26, 13:56 UTC" [ref=e317]
+            - cell [ref=e318]:
+              - button "Inspect" [ref=e320] [cursor=pointer]
+          - row [ref=e322]:
+            - 'cell "The 2026 Microservices Hangover: Why Teams Are Returning to Modular Monoliths 16:9 Landscape • 9 min" [ref=e323]':
+              - generic [ref=e324]:
+                - paragraph [ref=e325] [cursor=pointer]: "The 2026 Microservices Hangover: Why Teams Are Returning to Modular Monoliths"
+                - generic [ref=e326]:
+                  - generic [ref=e327]: 16:9 Landscape
+                  - generic [ref=e328]: •
+                  - generic [ref=e329]: 9 min
+            - cell "Script Review" [ref=e330]
+            - 'cell "Paused: Awaiting Operator Script Approval" [ref=e334]'
+            - cell "35 35%" [ref=e338]:
+              - generic [ref=e339]:
+                - progressbar [ref=e340]
+                - generic [ref=e343]: 35%
+            - cell "Sept 28, 09:56 UTC" [ref=e344]
+            - cell [ref=e345]:
+              - generic [ref=e346]:
+                - button "Inspect" [ref=e347] [cursor=pointer]
+                - button "Approve Stage" [ref=e349] [cursor=pointer]
+          - row [ref=e354]:
+            - cell "PostgreSQL 18 Features Every Senior Backend Developer Must Know 16:9 Landscape • 10 min" [ref=e355]:
+              - generic [ref=e356]:
+                - paragraph [ref=e357] [cursor=pointer]: PostgreSQL 18 Features Every Senior Backend Developer Must Know
+                - generic [ref=e358]:
+                  - generic [ref=e359]: 16:9 Landscape
+                  - generic [ref=e360]: •
+                  - generic [ref=e361]: 10 min
+            - cell "Metadata Ready" [ref=e362]
+            - cell "UploadVideoJob (Preparing YouTube resumable upload)" [ref=e366]
+            - cell "80 80%" [ref=e369]:
+              - generic [ref=e370]:
+                - progressbar [ref=e371]
+                - generic [ref=e374]: 80%
+            - cell "Sept 25, 23:56 UTC" [ref=e375]
+            - cell [ref=e376]:
+              - button "Inspect" [ref=e378] [cursor=pointer]
+          - row [ref=e380]:
+            - cell "Building High-Throughput Real-Time Blazor Apps with .NET 10 16:9 Landscape • 8 min" [ref=e381]:
+              - generic [ref=e382]:
+                - paragraph [ref=e383] [cursor=pointer]: Building High-Throughput Real-Time Blazor Apps with .NET 10
+                - generic [ref=e384]:
+                  - generic [ref=e385]: 16:9 Landscape
+                  - generic [ref=e386]: •
+                  - generic [ref=e387]: 8 min
+            - cell "Scheduled" [ref=e388]
+            - cell "Scheduled on YouTube for today 18:00 UTC" [ref=e392]
+            - cell "95 95%" [ref=e395]:
+              - generic [ref=e396]:
+                - progressbar [ref=e397]
+                - generic [ref=e400]: 95%
+            - cell "Sept 25, 13:56 UTC" [ref=e401]
+            - cell [ref=e402]:
+              - button "Inspect" [ref=e404] [cursor=pointer]
+          - row [ref=e406]:
+            - 'cell "Wan 2.2 Deep Dive: Running Open-Source Video Models on Serverless GPUs 16:9 Landscape • 7 min" [ref=e407]':
+              - generic [ref=e408]:
+                - paragraph [ref=e409] [cursor=pointer]: "Wan 2.2 Deep Dive: Running Open-Source Video Models on Serverless GPUs"
+                - generic [ref=e410]:
+                  - generic [ref=e411]: 16:9 Landscape
+                  - generic [ref=e412]: •
+                  - generic [ref=e413]: 7 min
+            - cell "Published" [ref=e414]
+            - cell "Published (Collecting YouTube Analytics)" [ref=e418]
+            - cell "100 100%" [ref=e421]:
+              - generic [ref=e422]:
+                - progressbar [ref=e423]
+                - generic [ref=e426]: 100%
+            - cell "Sept 22, 09:56 UTC" [ref=e427]
+            - cell [ref=e428]:
+              - button "Inspect" [ref=e430] [cursor=pointer]
+    - generic [ref=e432]:
+      - generic [ref=e433]:
+        - paragraph [ref=e438]: CONNECTED PROVIDERS & INFRASTRUCTURE
+        - generic [ref=e439]: All systems operational
+      - generic [ref=e440]:
+        - generic [ref=e442]:
+          - generic "Healthy" [ref=e447]
+          - paragraph [ref=e448]: Wan 2.2 T2V / I2V
+          - generic [ref=e449]: Video Generator
+          - generic [ref=e450]:
+            - generic [ref=e451]: 120 ms
+            - generic [ref=e452]: Ready
+        - generic [ref=e454]:
+          - generic "Healthy" [ref=e463]
+          - paragraph [ref=e464]: Claude 3.7 Sonnet
+          - generic [ref=e465]: LLM Engine
+          - generic [ref=e466]:
+            - generic [ref=e467]: 450 ms
+            - generic [ref=e468]: Ready
+        - generic [ref=e470]:
+          - generic "Healthy" [ref=e475]
+          - paragraph [ref=e476]: ElevenLabs Turbo v2.5
+          - generic [ref=e477]: Voice Synthesis
+          - generic [ref=e478]:
+            - generic [ref=e479]: 280 ms
+            - generic [ref=e480]: Ready
+        - generic [ref=e482]:
+          - generic "Healthy" [ref=e487]
+          - paragraph [ref=e488]: Azure Blob Storage
+          - generic [ref=e489]: Canonical Storage
+          - generic [ref=e490]:
+            - generic [ref=e491]: 25 ms
+            - generic [ref=e492]: Ready
+        - generic [ref=e494]:
+          - generic "Healthy" [ref=e498]
+          - paragraph [ref=e499]: YouTube Data API v3
+          - generic [ref=e500]: Publishing & OAuth
+          - generic [ref=e501]:
+            - generic [ref=e502]: 180 ms
+            - generic [ref=e503]: Ready
+        - generic [ref=e505]:
+          - generic "Healthy" [ref=e511]
+          - paragraph [ref=e512]: Hangfire Orchestrator
+          - generic [ref=e513]: Job Scheduler
+          - generic [ref=e514]:
+            - generic [ref=e515]: 8 ms
+            - generic [ref=e516]: Ready
+    - complementary [ref=e517]
+  - generic [ref=e519]:
+    - generic [ref=e520]:
+      - generic [ref=e521]: "HANGFIRE: CONNECTED"
+      - generic [ref=e524]: "WAN 2.2: READY"
+      - generic [ref=e529]: "AZURE BLOB: ZRS HOT"
+    - generic [ref=e534]:
+      - generic [ref=e535]: "YOUTUBE: READY"
+      - generic [ref=e539]: v0.1-mvp

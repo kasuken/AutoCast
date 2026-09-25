@@ -1,0 +1,179 @@
+- generic [ref=f5e2]:
+  - banner [ref=f5e3]:
+    - toolbar [ref=f5e4]:
+      - button [ref=f5e5] [cursor=pointer]
+      - link [ref=f5e10] [cursor=pointer]:
+        - /url: /
+        - img "AutoCast" [ref=f5e11]
+      - separator [ref=f5e12]
+      - generic [ref=f5e16]:
+        - generic [ref=f5e17]:
+          - paragraph [ref=f5e18]: TechPulse AI Studio
+          - generic "YouTube Channel Linked" [ref=f5e19]
+        - text: "@TechPulseAI • 52’400 subscribers"
+      - generic [ref=f5e20]:
+        - generic [ref=f5e21]: PIPELINE ACTIVE
+        - button "Review Mode" [ref=f5e26] [cursor=pointer]
+      - link "Pending Approvals" [ref=f5e32] [cursor=pointer]:
+        - /url: /approvals
+      - button "New Production" [ref=f5e37] [cursor=pointer]
+  - complementary [ref=f5e43]:
+    - generic [ref=f5e44]:
+      - generic [ref=f5e46]:
+        - generic [ref=f5e47]: COMMAND DECK
+        - generic [ref=f5e48]: ON AIR
+      - navigation [ref=f5e49]:
+        - link "Control Deck" [ref=f5e51] [cursor=pointer]:
+          - /url: /
+        - link "Productions" [ref=f5e57] [cursor=pointer]:
+          - /url: /productions
+        - link "Approvals" [ref=f5e63] [cursor=pointer]:
+          - /url: /approvals
+        - link "Content Calendar" [ref=f5e74] [cursor=pointer]:
+          - /url: /calendar
+        - link "Storage & Assets" [ref=f5e82] [cursor=pointer]:
+          - /url: /assets
+        - link "Channel & Providers" [ref=f5e90] [cursor=pointer]:
+          - /url: /channel
+      - generic [ref=f5e96]:
+        - generic [ref=f5e97]: WAN 2.2 / RUNPOD
+        - text: Serverless RTX 4090 pool ready
+  - generic [ref=f5e100]:
+    - generic [ref=f5e101]:
+      - generic [ref=f5e102]:
+        - generic [ref=f5e103]:
+          - generic [ref=f5e104]: LIFECYCLE ORCHESTRATION
+          - generic [ref=f5e105]: 11-STAGE STATE MACHINE
+        - heading "Productions Hub" [level=4] [ref=f5e106]
+        - paragraph [ref=f5e107]: Track, inspect, retry, and review every content piece across its full lifecycle from idea generation to YouTube upload.
+      - button "New Production" [ref=f5e108] [cursor=pointer]
+    - generic [ref=f5e114]:
+      - generic [ref=f5e115]: FILTER BY STATE MACHINE STAGE
+      - generic [ref=f5e125]:
+        - generic "Topic candidate synthesized from strategy" [ref=f5e126] [cursor=pointer]:
+          - generic [ref=f5e127]: "1"
+          - generic [ref=f5e129]: Idea
+        - generic "Structured sources, facts, and claims" [ref=f5e130] [cursor=pointer]:
+          - generic [ref=f5e131]: "2"
+          - generic [ref=f5e133]: Research
+        - generic "Hook, intro, sections, cta script" [ref=f5e134] [cursor=pointer]:
+          - generic [ref=f5e135]: "3"
+          - generic [ref=f5e137]: Draft
+        - generic "Independent AI quality and originality check" [ref=f5e138] [cursor=pointer]:
+          - generic [ref=f5e139]: "4"
+          - generic [ref=f5e141]: Review
+        - generic "Final script ready for audio/visual production" [ref=f5e142] [cursor=pointer]:
+          - generic [ref=f5e143]: "5"
+          - generic [ref=f5e145]:
+            - text: Ready
+            - generic [ref=f5e146]: (1)
+        - generic "Wan 2.2 on RunPod scene generation" [ref=f5e147] [cursor=pointer]:
+          - generic [ref=f5e148]: "6"
+          - generic [ref=f5e150]:
+            - text: Render
+            - generic [ref=f5e151]: (1)
+        - generic "Full video assembled and validated" [ref=f5e152] [cursor=pointer]:
+          - generic [ref=f5e153]: "7"
+          - generic [ref=f5e155]: Assembled
+        - generic "Titles, tags, description, thumbnail" [ref=f5e156] [cursor=pointer]:
+          - generic [ref=f5e157]: "8"
+          - generic [ref=f5e159]:
+            - text: Metadata
+            - generic [ref=f5e160]: (1)
+        - generic "YouTube resumable upload underway" [ref=f5e161] [cursor=pointer]:
+          - generic [ref=f5e162]: "9"
+          - generic [ref=f5e164]: Upload
+        - generic "Release date set on YouTube" [ref=f5e165] [cursor=pointer]:
+          - generic [ref=f5e166]: "10"
+          - generic [ref=f5e168]:
+            - text: Scheduled
+            - generic [ref=f5e169]: (1)
+        - generic "Live on YouTube with telemetry" [ref=f5e170] [cursor=pointer]:
+          - generic [ref=f5e171]: "11"
+          - generic [ref=f5e173]:
+            - text: Published
+            - generic [ref=f5e174]: (1)
+    - generic [ref=f5e175]:
+      - generic [ref=f5e176]:
+        - button "All (5)" [ref=f5e178] [cursor=pointer]
+        - button "Rendering (1)" [ref=f5e181] [cursor=pointer]
+        - button "Review Needed (0)" [ref=f5e184] [cursor=pointer]
+        - button "Published (1)" [ref=f5e187] [cursor=pointer]
+      - generic [ref=f5e191]:
+        - textbox "Filter productions..." [ref=f5e196]
+        - group
+    - generic [ref=f5e197]:
+      - generic [ref=f5e199] [cursor=pointer]:
+        - generic [ref=f5e200]:
+          - generic [ref=f5e201]:
+            - generic [ref=f5e202]: Script Ready
+            - generic [ref=f5e205]: 16:9 Landscape
+          - 'heading "The 2026 Microservices Hangover: Why Teams Are Returning to Modular Monoliths" [level=6] [ref=f5e206]'
+          - paragraph [ref=f5e207]: Network boundary latency, distributed tracing overhead, and pragmatic architecture
+          - generic [ref=f5e208]:
+            - generic [ref=f5e209]: GenerateAudioJob
+            - progressbar [ref=f5e211]
+        - generic [ref=f5e214]:
+          - generic [ref=f5e215]: "Release: Sept 28"
+          - button "Inspect" [ref=f5e216]
+      - generic [ref=f5e223] [cursor=pointer]:
+        - generic [ref=f5e224]:
+          - generic [ref=f5e225]:
+            - generic [ref=f5e226]: Rendering (Wan 2.2)
+            - generic [ref=f5e229]: 16:9 Landscape
+          - heading "How Autonomous AI Agents Are Rewriting Production Codebases" [level=6] [ref=f5e230]
+          - paragraph [ref=f5e231]: Evaluating multi-agent swarms, self-healing code, and benchmark realities
+          - generic [ref=f5e232]:
+            - generic [ref=f5e233]: GenerateVideoJob (Scene 5/8 rendering on RunPod Wan 2.2)
+            - progressbar [ref=f5e236]
+        - generic [ref=f5e239]:
+          - generic [ref=f5e240]: "Release: Sept 26"
+          - button "Inspect" [ref=f5e241]
+      - generic [ref=f5e248] [cursor=pointer]:
+        - generic [ref=f5e249]:
+          - generic [ref=f5e250]:
+            - generic [ref=f5e251]: Metadata Ready
+            - generic [ref=f5e254]: 16:9 Landscape
+          - heading "PostgreSQL 18 Features Every Senior Backend Developer Must Know" [level=6] [ref=f5e255]
+          - paragraph [ref=f5e256]: Async I/O query execution, improved logical replication, and JSON query syntax
+          - generic [ref=f5e257]:
+            - generic [ref=f5e258]: UploadVideoJob (Preparing YouTube resumable upload)
+            - progressbar [ref=f5e260]
+        - generic [ref=f5e263]:
+          - generic [ref=f5e264]: "Release: Sept 26"
+          - button "Inspect" [ref=f5e265]
+      - generic [ref=f5e272] [cursor=pointer]:
+        - generic [ref=f5e273]:
+          - generic [ref=f5e274]:
+            - generic [ref=f5e275]: Scheduled
+            - generic [ref=f5e278]: 16:9 Landscape
+          - heading "Building High-Throughput Real-Time Blazor Apps with .NET 10" [level=6] [ref=f5e279]
+          - paragraph [ref=f5e280]: Optimizing Blazor Server circuits, static asset bundling, and minimal allocations
+          - generic [ref=f5e281]:
+            - generic [ref=f5e282]: Scheduled on YouTube for today 18:00 UTC
+            - progressbar [ref=f5e284]
+        - generic [ref=f5e287]:
+          - generic [ref=f5e288]: "Release: Sept 25"
+          - button "Inspect" [ref=f5e289]
+      - generic [ref=f5e296] [cursor=pointer]:
+        - generic [ref=f5e297]:
+          - generic [ref=f5e298]:
+            - generic [ref=f5e299]: Published
+            - generic [ref=f5e302]: 16:9 Landscape
+          - 'heading "Wan 2.2 Deep Dive: Running Open-Source Video Models on Serverless GPUs" [level=6] [ref=f5e303]'
+          - paragraph [ref=f5e304]: Prompt engineering, scene chunking, and FFmpeg assembly pipelines
+          - generic [ref=f5e305]:
+            - generic [ref=f5e306]: Published (Collecting YouTube Analytics)
+            - progressbar [ref=f5e308]
+        - generic [ref=f5e311]:
+          - generic [ref=f5e312]: "Release: Sept 22"
+          - button "Inspect" [ref=f5e313]
+  - generic [ref=f5e319]:
+    - generic [ref=f5e320]:
+      - generic [ref=f5e321]: "HANGFIRE: CONNECTED"
+      - generic [ref=f5e324]: "WAN 2.2: READY"
+      - generic [ref=f5e329]: "AZURE BLOB: ZRS HOT"
+    - generic [ref=f5e334]:
+      - generic [ref=f5e335]: "YOUTUBE: READY"
+      - generic [ref=f5e339]: "OPENTELEMETRY: ACTIVE"
+      - generic [ref=f5e341]: v0.1-mvp

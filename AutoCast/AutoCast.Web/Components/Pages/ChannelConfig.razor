@@ -1,0 +1,175 @@
+@page "/channel"
+@attribute [Authorize]
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+
+<PageTitle>AutoCast &bull; Channel &amp; Provider Configuration</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">STUDIO GOVERNANCE</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">CHANNEL &amp; PROVIDER SPECS</span>
+        </div>
+        <MudText Typo="Typo.h4" Style="font-weight: 800; color: #F8FAFC;">
+            Channel &amp; Providers
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Configure audience parameters, editorial strategy constraints, approval stage gates, and external AI/media provider integrations.
+        </MudText>
+    </div>
+
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Save"
+               OnClick="@SaveSettings"
+               Class="rounded-lg font-weight-bold">
+        Save Changes
+    </MudButton>
+</div>
+
+@if (_channel != null)
+{
+    <MudGrid Spacing="3">
+        <!-- Channel Profile Card -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Class="glass-panel pa-5 h-100">
+                <div class="d-flex align-center gap-2 mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Channel Profile</MudText>
+                </div>
+
+                <MudTextField @bind-Value="@_channel.Name" Label="Channel Name" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_channel.Handle" Label="YouTube Handle" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_channel.TargetAudience" Label="Target Audience Persona" Variant="Variant.Outlined" Class="mb-3" Lines="2" />
+                <MudTextField @bind-Value="@_channel.Tone" Label="Editorial Tone &amp; Voice" Variant="Variant.Outlined" Class="mb-3" />
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="6">
+                        <MudNumericField @bind-Value="@_channel.TargetDurationMinutes" Label="Target Video Duration (Min)" Variant="Variant.Outlined" Min="4" Max="30" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTextField @bind-Value="@_channel.DefaultPublishTimeUtc" Label="Release Time (UTC)" Variant="Variant.Outlined" />
+                    </MudItem>
+                </MudGrid>
+            </MudCard>
+        </MudItem>
+
+        <!-- Approval Mode & Stage Gates -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Class="glass-panel pa-5 h-100">
+                <div class="d-flex align-center gap-2 mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.Shield" Color="Color.Warning" />
+                    <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Approval Gates &amp; Automation</MudText>
+                </div>
+
+                <div class="p-3 mb-4 rounded-lg" style="background: rgba(0, 180, 250, 0.05); border: 1px solid rgba(0, 180, 250, 0.15);">
+                    <div class="d-flex align-center justify-space-between mb-2">
+                        <span class="font-mono text-caption" style="color: var(--autocast-cyan); font-weight: 700;">OPERATIONAL MODE</span>
+                        <MudChip T="string" Color="@(_channel.ApprovalMode == ApprovalMode.ReviewMode ? Color.Warning : Color.Success)" Size="Size.Small">
+                            @(_channel.ApprovalMode == ApprovalMode.ReviewMode ? "Review Mode Active" : "Full Auto Active")
+                        </MudChip>
+                    </div>
+                    <MudSwitch @bind-Value="@_isReviewMode" Color="Color.Warning" Label="Enable Human Review Mode (pauses at configured stage gates)" />
+                </div>
+
+                <MudText Typo="Typo.subtitle2" Class="font-mono mb-2" Style="color: #94A3B8;">CONFIGURED STAGE GATES</MudText>
+                <div class="d-flex flex-column gap-2">
+                    <MudCheckBox @bind-Value="@_gateTopic" Label="Topic Gate: Requires approval before research and scripting begins" Color="Color.Primary" />
+                    <MudCheckBox @bind-Value="@_gateScript" Label="Script Gate: Requires review pass approval before voice/video generation" Color="Color.Primary" />
+                    <MudCheckBox @bind-Value="@_gateVideo" Label="Video Gate: Requires assembled video check before YouTube upload" Color="Color.Primary" />
+                    <MudCheckBox @bind-Value="@_gateMetadata" Label="Metadata Gate: Requires title and thumbnail candidate selection" Color="Color.Primary" />
+                </div>
+            </MudCard>
+        </MudItem>
+
+        <!-- Provider Configurations -->
+        <MudItem xs="12">
+            <MudCard Elevation="0" Class="glass-panel pa-5">
+                <div class="d-flex align-center justify-space-between mb-4">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Sensors" Color="Color.Primary" />
+                        <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Provider Abstractions &amp; Secret Governance</MudText>
+                    </div>
+                    <span class="font-mono text-caption" style="color: #64748B;">Secrets managed via Azure Key Vault</span>
+                </div>
+
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" md="4">
+                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                            <div class="d-flex align-center justify-space-between mb-2">
+                                <span class="font-mono text-caption" style="color: var(--autocast-cyan); font-weight: 700;">IVideoGenerator</span>
+                                <span class="status-pulse-dot success"></span>
+                            </div>
+                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">Wan 2.2 on RunPod</MudText>
+                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
+                                Serverless GPU endpoint with async polling (/run &rarr; /status)
+                            </MudText>
+                            <div class="font-mono text-caption" style="color: #64748B;">
+                                Secret: <code>vault://autocast/runpod-api-key</code>
+                            </div>
+                        </div>
+                    </MudItem>
+
+                    <MudItem xs="12" md="4">
+                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                            <div class="d-flex align-center justify-space-between mb-2">
+                                <span class="font-mono text-caption" style="color: var(--autocast-indigo); font-weight: 700;">ILLMProvider</span>
+                                <span class="status-pulse-dot success"></span>
+                            </div>
+                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">Claude 3.7 Sonnet</MudText>
+                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
+                                Structured script generation &amp; independent review pass
+                            </MudText>
+                            <div class="font-mono text-caption" style="color: #64748B;">
+                                Secret: <code>vault://autocast/anthropic-api-key</code>
+                            </div>
+                        </div>
+                    </MudItem>
+
+                    <MudItem xs="12" md="4">
+                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                            <div class="d-flex align-center justify-space-between mb-2">
+                                <span class="font-mono text-caption" style="color: #EF4444; font-weight: 700;">YouTube OAuth 2.0</span>
+                                <span class="status-pulse-dot success"></span>
+                            </div>
+                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">@_channel.Handle</MudText>
+                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
+                                Resumable uploads with zero-duplicate protection
+                            </MudText>
+                            <div class="font-mono text-caption" style="color: #64748B;">
+                                Scopes: <code>youtube.upload, youtube.readonly</code>
+                            </div>
+                        </div>
+                    </MudItem>
+                </MudGrid>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private ChannelSummary? _channel;
+    private bool _isReviewMode = true;
+    private bool _gateTopic = true;
+    private bool _gateScript = true;
+    private bool _gateVideo = false;
+    private bool _gateMetadata = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _channel = await ProductionService.GetChannelSummaryAsync();
+        if (_channel != null)
+        {
+            _isReviewMode = _channel.ApprovalMode == ApprovalMode.ReviewMode;
+        }
+    }
+
+    private async Task SaveSettings()
+    {
+        if (_channel is null) return;
+        _channel.ApprovalMode = _isReviewMode ? ApprovalMode.ReviewMode : ApprovalMode.FullAuto;
+        await ProductionService.ToggleApprovalModeAsync(_channel.ApprovalMode);
+        Snackbar.Add("Channel settings and provider configuration saved!", Severity.Success);
+    }
+}

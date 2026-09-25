@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "versionNumber": 1,
+  "titleCandidates": [
+    {
+      "id": "048f24fb-aad6-47d3-9de2-40f4b14d8f33",
+      "title": "How Rainbows Really Form",
+      "style": "curiosity"
+    },
+    {
+      "id": "e9ced6ed-a66a-4cb5-b272-bc084cb5cbdd",
+      "title": "The Science Inside a Raindrop",
+      "style": "educational"
+    }
+  ],
+  "selectedTitleCandidateId": "048f24fb-aad6-47d3-9de2-40f4b14d8f33",
+  "description": "Discover how refraction, internal reflection, and dispersion turn sunlight into a rainbow.",
+  "tags": [
+    "rainbow",
+    "optics",
+    "science"
+  ],
+  "hashtags": [
+    "#science",
+    "#weather"
+  ],
+  "thumbnailPrompt": "A crisp raindrop dispersing white sunlight into a vivid spectrum, clean educational composition.",
+  "playlistRecommendation": "Everyday Science",
+  "pinnedCommentDraft": "What everyday science topic should we explain next?",
+  "shortDescription": "A simple explanation of rainbow formation.",
+  "socialPromotionText": "The physics of a rainbow, explained one raindrop at a time.",
+  "chapters": [
+    {
+      "order": 1,
+      "startSeconds": 0,
+      "title": "Entering the droplet"
+    },
+    {
+      "order": 2,
+      "startSeconds": 240,
+      "title": "Separating the colors"
+    }
+  ],
+  "generatedAtUtc": "2026-09-25T12:15:00Z"
+}

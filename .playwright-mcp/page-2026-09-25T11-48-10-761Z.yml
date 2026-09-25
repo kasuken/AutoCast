@@ -1,0 +1,51 @@
+- generic [active] [ref=f3e1]:
+  - banner [ref=f3e2]:
+    - navigation [ref=f3e3]:
+      - generic [ref=f3e4]:
+        - link "AutoCast.Web" [ref=f3e5] [cursor=pointer]:
+          - /url: /
+        - list [ref=f3e7]:
+          - listitem [ref=f3e8]:
+            - link "Register" [ref=f3e9] [cursor=pointer]:
+              - /url: /Identity/Account/Register
+          - listitem [ref=f3e10]:
+            - link "Log in" [ref=f3e11] [cursor=pointer]:
+              - /url: /Identity/Account/Login
+  - main [ref=f3e13]:
+    - heading "Log in" [level=1] [ref=f3e14]
+    - generic [ref=f3e15]:
+      - generic [ref=f3e18]:
+        - heading "Use a local account to log in." [level=2] [ref=f3e19]
+        - separator [ref=f3e20]
+        - generic [ref=f3e21]:
+          - textbox "Email" [ref=f3e22]:
+            - /placeholder: name@example.com
+          - generic: Email
+        - generic [ref=f3e23]:
+          - textbox "Password" [ref=f3e24]:
+            - /placeholder: password
+          - generic: Password
+        - generic [ref=f3e26]:
+          - checkbox "Remember me?" [ref=f3e27]
+          - text: Remember me?
+        - button "Log in" [ref=f3e29] [cursor=pointer]
+        - generic [ref=f3e30]:
+          - paragraph [ref=f3e31]:
+            - link "Forgot your password?" [ref=f3e32] [cursor=pointer]:
+              - /url: /Identity/Account/ForgotPassword
+          - paragraph [ref=f3e33]:
+            - link "Register as a new user" [ref=f3e34] [cursor=pointer]:
+              - /url: /Identity/Account/Register?returnUrl=%2F
+          - paragraph [ref=f3e35]:
+            - link "Resend email confirmation" [ref=f3e36] [cursor=pointer]:
+              - /url: /Identity/Account/ResendEmailConfirmation
+      - generic [ref=f3e38]:
+        - heading "Use another service to log in." [level=3] [ref=f3e39]
+        - separator [ref=f3e40]
+        - paragraph [ref=f3e42]:
+          - text: There are no external authentication services configured. See this
+          - link "article about setting up this ASP.NET application to support logging in via external services" [ref=f3e43] [cursor=pointer]:
+            - /url: https://go.microsoft.com/fwlink/?LinkID=532715
+          - text: .
+  - contentinfo [ref=f3e44]:
+    - generic [ref=f3e45]: © 2026 - AutoCast.Web

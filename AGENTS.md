@@ -2,7 +2,7 @@
 
 AutoCast is an AI-powered YouTube automation platform: an autonomous content operations pipeline covering planning, research, scripting, video production, metadata, publishing, and analytics. Tagline: *From idea to upload, automatically.*
 
-> **Status:** Greenfield repository. The product spec and architectural decisions below are binding. Update this file as the codebase materializes.
+> **Status:** The solution foundation is materialized; the content-production pipeline remains greenfield. The product spec and architectural decisions below are binding. Keep this file current as the codebase grows.
 
 ## Tech Stack (decided)
 
@@ -20,7 +20,18 @@ AutoCast is an AI-powered YouTube automation platform: an autonomous content ope
 | Observability | OpenTelemetry |
 | Video generation | Wan 2.2 (open-source T2V/I2V model) running on RunPod (https://www.runpod.io) via its API, behind `IVideoGenerator` |
 
-Standard .NET workflow applies once the solution exists: `dotnet build`, `dotnet test` (single test: `dotnet test --filter "FullyQualifiedName~TestName"`).
+The solution is `AutoCast\AutoCast.sln`, with projects for Domain, Application, Infrastructure, Providers, Workers, Web, and Tests. Keep dependencies flowing inward: Domain has no project references; Application may reference Domain; Infrastructure and Providers may reference Domain and Application; Web and Workers are composition roots.
+
+Run the standard workflow from the repository root:
+
+```powershell
+dotnet restore AutoCast\AutoCast.sln
+dotnet build AutoCast\AutoCast.sln --configuration Release --no-restore
+dotnet test AutoCast\AutoCast.sln --configuration Release
+dotnet format AutoCast\AutoCast.sln --verify-no-changes --no-restore
+```
+
+PostgreSQL integration tests use Testcontainers and require a running Docker Engine. For unit-only feedback use `dotnet test AutoCast\AutoCast.sln --configuration Release --filter "Category!=Integration"`. Select a single test with `dotnet test AutoCast\AutoCast.sln --filter "FullyQualifiedName~TestName"`. See `docs\DEVELOPMENT.md` for local database, migrations, Identity, CI, and browser-check instructions.
 
 **MCP servers:** Playwright MCP is configured (`.mcp.json` for Claude Code, `.vscode/mcp.json` for VS Code) — use it to verify the Blazor UI in a real browser.
 

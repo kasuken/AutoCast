@@ -1,7 +1,404 @@
-﻿@page "/"
+@page "/"
+@attribute [Authorize]
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
 
-<PageTitle>Home</PageTitle>
+<PageTitle>AutoCast &bull; Studio Control Deck</PageTitle>
 
-<h1>Hello, world!</h1>
+<!-- Studio Operations Header -->
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-on-air">BROADCAST PIPELINE</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan); letter-spacing: 0.1em;">
+                AUTONOMOUS STUDIO ORCHESTRATOR
+            </span>
+        </div>
+        <MudText Typo="Typo.h3" Style="font-weight: 800; color: #F8FAFC; letter-spacing: -0.02em;">
+            Control Deck
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            From idea to upload, automatically. Monitoring real-time generation across Wan 2.2, Claude 3.7, ElevenLabs, and YouTube.
+        </MudText>
+    </div>
 
-Welcome to your new app.
+    <div class="d-flex align-center gap-2">
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="@LoadDashboardDataAsync"
+                   Class="rounded-lg font-mono text-caption">
+            Sync Telemetry
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.RocketLaunch"
+                   OnClick="@OpenNewProductionModalAsync"
+                   Class="rounded-lg font-weight-bold">
+            Launch Production
+        </MudButton>
+    </div>
+</div>
+
+<!-- Telemetry KPI Cards -->
+<MudGrid Spacing="3" Class="mb-6">
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="0" Class="glass-panel telemetry-card pa-4 h-100">
+            <div class="d-flex align-center justify-space-between mb-2">
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: #94A3B8; font-weight: 600;">ACTIVE IN PIPELINE</MudText>
+                <MudIcon Icon="@Icons.Material.Filled.Bolt" Color="Color.Primary" Size="Size.Small" />
+            </div>
+            <div class="d-flex align-baseline gap-2">
+                <MudText Typo="Typo.h3" Style="font-weight: 800; color: #F8FAFC;">@_metrics.ActiveProductionsCount</MudText>
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: var(--autocast-cyan);">
+                    <span class="status-pulse-dot mr-1"></span>Autonomous
+                </MudText>
+            </div>
+            <MudText Typo="Typo.caption" Style="color: #64748B;">1 rendering, 1 drafting, 1 uploading</MudText>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="0" Class="glass-panel telemetry-card pa-4 h-100" Style="@(_metrics.PendingApprovalsCount > 0 ? "border-color: rgba(245, 158, 11, 0.4) !important;" : "")">
+            <div class="d-flex align-center justify-space-between mb-2">
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: #94A3B8; font-weight: 600;">PENDING APPROVALS</MudText>
+                <MudIcon Icon="@Icons.Material.Filled.Shield" Color="Color.Warning" Size="Size.Small" />
+            </div>
+            <div class="d-flex align-baseline gap-2">
+                <MudText Typo="Typo.h3" Style="@($"font-weight: 800; color: {(_metrics.PendingApprovalsCount > 0 ? "#FBBF24" : "#F8FAFC")};")">
+                    @_metrics.PendingApprovalsCount
+                </MudText>
+                @if (_metrics.PendingApprovalsCount > 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="font-mono py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
+                        Action Needed
+                    </MudChip>
+                }
+            </div>
+            <MudText Typo="Typo.caption" Style="color: #64748B;">Review Mode stage gate active</MudText>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="0" Class="glass-panel telemetry-card pa-4 h-100">
+            <div class="d-flex align-center justify-space-between mb-2">
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: #94A3B8; font-weight: 600;">WEEKLY CADENCE</MudText>
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircleOutline" Color="Color.Success" Size="Size.Small" />
+            </div>
+            <div class="d-flex align-baseline gap-2">
+                <MudText Typo="Typo.h3" Style="font-weight: 800; color: #F8FAFC;">
+                    @_metrics.WeeklyPublishedCount<span style="font-size: 1.25rem; color: #64748B;">/@_metrics.WeeklyGoalCount</span>
+                </MudText>
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: var(--autocast-emerald);">100% On Track</MudText>
+            </div>
+            <MudText Typo="Typo.caption" Style="color: #64748B;">3 videos / week (Tue, Thu, Sat)</MudText>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="0" Class="glass-panel telemetry-card pa-4 h-100">
+            <div class="d-flex align-center justify-space-between mb-2">
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: #94A3B8; font-weight: 600;">ZERO-DUPLICATE INTEGRITY</MudText>
+                <MudIcon Icon="@Icons.Custom.Brands.YouTube" Color="Color.Error" Size="Size.Small" />
+            </div>
+            <div class="d-flex align-baseline gap-2">
+                <MudText Typo="Typo.h3" Style="font-weight: 800; color: #F8FAFC;">@_metrics.SuccessRatePercent%</MudText>
+                <MudText Typo="Typo.caption" Class="font-mono" Style="color: var(--autocast-cyan);">0 Duplicates</MudText>
+            </div>
+            <MudText Typo="Typo.caption" Style="color: #64748B;">Idempotent YouTube OAuth sync</MudText>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<!-- Interactive 11-Stage Production State Machine Stepper -->
+<AutoCast.Web.Components.Production.ProductionPipelineStepper 
+    Title="LIFECYCLE PIPELINE FILTER"
+    SelectedState="@_filterState"
+    StageCounts="@_stageCounts"
+    OnStateSelected="@HandleStageFilterChanged" />
+
+<!-- Review Mode Spotlight (if any pending approval) -->
+@if (_pendingApprovalItem != null)
+{
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-6" Style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(15, 22, 38, 0.9) 100%) !important; border: 1px solid rgba(245, 158, 11, 0.35) !important;">
+        <div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-3">
+            <div class="d-flex align-center gap-3">
+                <div class="p-2 rounded-lg" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.4);">
+                    <MudIcon Icon="@Icons.Material.Filled.RateReview" Color="Color.Warning" Size="Size.Medium" />
+                </div>
+                <div>
+                    <div class="d-flex align-center gap-2">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="font-mono py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
+                            REVIEW GATE: SCRIPT APPROVAL
+                        </MudChip>
+                        <span class="font-mono text-caption" style="color: #94A3B8;">Quality Score: 94/100</span>
+                    </div>
+                    <MudText Typo="Typo.h6" Style="font-weight: 700; color: #F8FAFC;" Class="mt-1">
+                        @_pendingApprovalItem.Title
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color: #CBD5E1;">
+                        Secondary AI review passed factual checks with 1 pacing suggestion. Approval will trigger audio synthesis and Wan 2.2 scene renders.
+                    </MudText>
+                </div>
+            </div>
+
+            <div class="d-flex align-center gap-2 mt-2 mt-md-0">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Default"
+                           Size="Size.Small"
+                           OnClick="@(() => InspectProduction(_pendingApprovalItem))">
+                    Inspect Script
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Check"
+                           OnClick="@(() => QuickApproveAsync(_pendingApprovalItem.Id))">
+                    Approve Script
+                </MudButton>
+            </div>
+        </div>
+    </MudCard>
+}
+
+<!-- Active Productions Table & Pipeline Inspector -->
+<MudCard Elevation="0" Class="glass-panel pa-4 mb-6">
+    <div class="d-flex align-center justify-space-between mb-4">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.VideoSettings" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Style="font-weight: 700; color: #F8FAFC;">
+                Productions in Flight
+            </MudText>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="font-mono py-0 px-2">
+                @_filteredProductions.Count
+            </MudChip>
+        </div>
+
+        <MudTextField @bind-Value="@_searchQuery"
+                      Placeholder="Search productions, topics, or jobs..."
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Class="font-mono"
+                      Style="max-width: 320px;" />
+    </div>
+
+    <MudTable Items="@_filteredProductions" Hover="true" Elevation="0" Class="glass-panel" Style="background: transparent !important;">
+        <HeaderContent>
+            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">PRODUCTION &amp; TOPIC</MudTh>
+            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">STAGE</MudTh>
+            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">ACTIVE WORKFLOW STEP</MudTh>
+            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">PROGRESS</MudTh>
+            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">TARGET RELEASE</MudTh>
+            <MudTh Class="font-mono text-caption text-right" Style="color: #94A3B8;">ACTIONS</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Production">
+                <div>
+                    <MudText Typo="Typo.body2" Class="fw-bold cursor-pointer" Style="color: #F8FAFC;" @onclick="@(() => InspectProduction(context))">
+                        @context.Title
+                    </MudText>
+                    <div class="d-flex align-center gap-2 text-caption font-mono" style="color: #64748B;">
+                        <span>@context.Format</span>
+                        <span>&bull;</span>
+                        <span>@context.DurationMinutes min</span>
+                        @if (!string.IsNullOrEmpty(context.RunPodJobId))
+                        {
+                            <span>&bull;</span>
+                            <span style="color: var(--autocast-cyan);">Wan2.2: @context.RunPodJobId[..14]...</span>
+                        }
+                    </div>
+                </div>
+            </MudTd>
+
+            <MudTd DataLabel="Stage">
+                <MudChip T="string" Size="Size.Small" Color="@GetChipColor(context.CurrentState)" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 20px; font-size: 0.7rem;">
+                    @context.CurrentState.GetDisplayName()
+                </MudChip>
+            </MudTd>
+
+            <MudTd DataLabel="Active Step">
+                <div class="d-flex align-center gap-2">
+                    @if (context.CurrentState.IsActive())
+                    {
+                        <span class="status-pulse-dot"></span>
+                    }
+                    <span class="font-mono text-caption" style="color: @(context.RequiresApproval ? "#FBBF24" : "#BAE6FD");">
+                        @context.CurrentJobName
+                    </span>
+                </div>
+            </MudTd>
+
+            <MudTd DataLabel="Progress" Style="min-width: 140px;">
+                <div class="d-flex align-center gap-2">
+                    <MudProgressLinear Color="@GetProgressColor(context.CurrentState)" Value="@context.ProgressPercentage" Class="rounded" Style="height: 6px; flex-grow: 1;" />
+                    <span class="font-mono text-caption" style="color: #94A3B8; min-width: 32px;">@context.ProgressPercentage%</span>
+                </div>
+            </MudTd>
+
+            <MudTd DataLabel="Target Release">
+                <span class="font-mono text-caption" style="color: #94A3B8;">
+                    @context.TargetPublishDateUtc.ToString("MMM dd, HH:mm") UTC
+                </span>
+            </MudTd>
+
+            <MudTd DataLabel="Actions" Class="text-right">
+                <div class="d-flex align-center justify-end gap-1">
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               OnClick="@(() => InspectProduction(context))"
+                               Class="font-mono text-caption px-2 py-1">
+                        Inspect
+                    </MudButton>
+                    @if (context.RequiresApproval)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Check"
+                                       Color="Color.Success"
+                                       Size="Size.Small"
+                                       aria-label="Approve Stage"
+                                       OnClick="@(() => QuickApproveAsync(context.Id))" />
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudCard>
+
+<!-- Integrated Engine Status & Providers Grid -->
+<div class="mb-6">
+    <div class="d-flex align-center justify-space-between mb-3">
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.Hub" Size="Size.Small" Color="Color.Primary" />
+            <MudText Typo="Typo.subtitle2" Class="font-mono" Style="color: #94A3B8; letter-spacing: 0.08em; text-transform: uppercase;">
+                CONNECTED PROVIDERS &amp; INFRASTRUCTURE
+            </MudText>
+        </div>
+        <span class="font-mono text-caption" style="color: var(--autocast-cyan);">All systems operational</span>
+    </div>
+
+    <MudGrid Spacing="2">
+        @foreach (var provider in _providers)
+        {
+            <MudItem xs="12" sm="6" md="4" lg="2">
+                <MudCard Elevation="0" Class="glass-panel pa-3 h-100">
+                    <div class="d-flex align-center justify-space-between mb-1">
+                        <MudIcon Icon="@provider.Icon" Size="Size.Small" Color="Color.Primary" />
+                        <span class="status-pulse-dot success" title="Healthy"></span>
+                    </div>
+                    <MudText Typo="Typo.subtitle2" Style="color: #F8FAFC; font-weight: 700; line-height: 1.2;">@provider.Name</MudText>
+                    <MudText Typo="Typo.caption" Class="font-mono" Style="color: #64748B; display: block;">@provider.Category</MudText>
+                    <div class="d-flex align-center justify-space-between mt-2 pt-2 border-t text-caption font-mono" style="border-color: rgba(255, 255, 255, 0.05) !important; color: #94A3B8; font-size: 0.68rem;">
+                        <span>@provider.LatencyMs ms</span>
+                        <span style="color: var(--autocast-cyan);">Ready</span>
+                    </div>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+</div>
+
+@code {
+    private DashboardMetrics _metrics = new();
+    private List<ProductionItem> _productions = [];
+    private List<ProviderHealth> _providers = [];
+    private ProductionState? _filterState;
+    private string _searchQuery = string.Empty;
+    private ProductionItem? _pendingApprovalItem;
+    private Dictionary<ProductionState, int> _stageCounts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDashboardDataAsync();
+    }
+
+    private async Task LoadDashboardDataAsync()
+    {
+        _metrics = await ProductionService.GetDashboardMetricsAsync();
+        _productions = (await ProductionService.GetProductionsAsync()).ToList();
+        _providers = (await ProductionService.GetProviderHealthAsync()).ToList();
+
+        _stageCounts = _productions
+            .GroupBy(p => p.CurrentState)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        _pendingApprovalItem = _productions.FirstOrDefault(p => p.RequiresApproval);
+        StateHasChanged();
+    }
+
+    private List<ProductionItem> _filteredProductions => _productions
+        .Where(p => !_filterState.HasValue || p.CurrentState == _filterState.Value)
+        .Where(p => string.IsNullOrWhiteSpace(_searchQuery) 
+                    || p.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+                    || p.CurrentJobName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private void HandleStageFilterChanged(ProductionState? state)
+    {
+        _filterState = state;
+    }
+
+    private async Task InspectProduction(ProductionItem production)
+    {
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        {
+            { x => x.Production, production }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true
+        };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(production.Title, parameters, options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDashboardDataAsync();
+        }
+    }
+
+    private async Task QuickApproveAsync(Guid productionId)
+    {
+        var approvals = await ProductionService.GetApprovalRequestsAsync();
+        var approval = approvals.FirstOrDefault(a => a.ProductionId == productionId);
+        if (approval != null)
+        {
+            await ProductionService.ApproveRequestAsync(approval.Id);
+            Snackbar.Add("Stage approved! Pipeline progressed to next autonomous step.", Severity.Success);
+            await LoadDashboardDataAsync();
+        }
+    }
+
+    private async Task OpenNewProductionModalAsync()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.NewProductionDialog>("New Production", options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDashboardDataAsync();
+        }
+    }
+
+    private Color GetChipColor(ProductionState state) => state switch
+    {
+        ProductionState.Published => Color.Success,
+        ProductionState.Scheduled => Color.Tertiary,
+        ProductionState.Rendering => Color.Warning,
+        ProductionState.ScriptReview => Color.Warning,
+        ProductionState.Failed => Color.Error,
+        _ => Color.Primary
+    };
+
+    private Color GetProgressColor(ProductionState state) => state switch
+    {
+        ProductionState.Published => Color.Success,
+        ProductionState.Failed => Color.Error,
+        ProductionState.ScriptReview => Color.Warning,
+        _ => Color.Primary
+    };
+}

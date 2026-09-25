@@ -1,0 +1,169 @@
+@page "/approvals"
+@attribute [Authorize]
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>AutoCast &bull; Review Mode Approvals</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">HUMAN-IN-THE-LOOP</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">EDITORIAL STAGE GATES</span>
+        </div>
+        <MudText Typo="Typo.h4" Style="font-weight: 800; color: #F8FAFC;">
+            Approval Queue
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Configurable review gates pause the autonomous pipeline for operator inspection before executing costly media rendering or public uploads.
+        </MudText>
+    </div>
+</div>
+
+@if (!_pendingApprovals.Any())
+{
+    <MudCard Elevation="0" Class="glass-panel pa-8 text-center my-6">
+        <MudIcon Icon="@Icons.Material.Filled.CheckCircleOutline" Size="Size.Large" Color="Color.Success" Class="mb-3" />
+        <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Queue Cleared</MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;" Class="mt-1">
+            All active productions are progressing autonomously or are scheduled. No stage gates are currently blocked.
+        </MudText>
+    </MudCard>
+}
+else
+{
+    <div class="d-flex flex-column gap-4 mb-8">
+        @foreach (var approval in _pendingApprovals)
+        {
+            var prod = _productions.FirstOrDefault(p => p.Id == approval.ProductionId);
+
+            <MudCard Elevation="0" Class="glass-panel pa-5" Style="border: 1px solid rgba(245, 158, 11, 0.4) !important;">
+                <div class="d-flex flex-column flex-md-row justify-space-between gap-4">
+                    <div class="flex-grow-1">
+                        <div class="d-flex align-center gap-2 mb-2">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 20px; font-size: 0.68rem;">
+                                Gate: @approval.GateType Approval
+                            </MudChip>
+                            <span class="font-mono text-caption" style="color: #64748B;">Requested: @approval.CreatedAtUtc.ToString("HH:mm") UTC</span>
+                        </div>
+
+                        <MudText Typo="Typo.h5" Style="font-weight: 700; color: #F8FAFC;" Class="mb-2">
+                            @approval.ProductionTitle
+                        </MudText>
+
+                        <MudText Typo="Typo.body2" Style="color: #CBD5E1;" Class="mb-3">
+                            @approval.Summary
+                        </MudText>
+
+                        @if (prod?.Script != null)
+                        {
+                            <!-- Script Quality Badges -->
+                            <div class="d-flex align-center gap-3 mb-3">
+                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(0, 180, 250, 0.1); border: 1px solid rgba(0, 180, 250, 0.25); color: #BAE6FD;">
+                                    Quality: <strong>@prod.Script.QualityScore/100</strong>
+                                </div>
+                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); color: #A7F3D0;">
+                                    Originality: <strong>@prod.Script.OriginalityScore/100</strong>
+                                </div>
+                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(255, 255, 255, 0.04); color: #94A3B8;">
+                                    Scenes: <strong>@prod.Script.Sections.Count</strong>
+                                </div>
+                            </div>
+
+                            <!-- Script Hook Preview -->
+                            <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                                <div class="font-mono text-caption mb-1" style="color: var(--autocast-cyan); font-weight: 700;">PROPOSED HOOK:</div>
+                                <MudText Typo="Typo.body2" Style="color: #F8FAFC; font-style: italic;">
+                                    "@prod.Script.Hook"
+                                </MudText>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Actions Column -->
+                    <div class="d-flex flex-row flex-md-column justify-end gap-2" style="min-width: 200px;">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.Check"
+                                   OnClick="@(() => ApproveAsync(approval.Id))"
+                                   Class="font-weight-bold">
+                            Approve &amp; Resume
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.Autorenew"
+                                   OnClick="@(() => RejectWithRegenerationAsync(approval.Id))">
+                            Regenerate
+                        </MudButton>
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => OpenInspector(prod))">
+                            Inspect Full Details
+                        </MudButton>
+                    </div>
+                </div>
+            </MudCard>
+        }
+    </div>
+}
+
+@code {
+    private List<ApprovalRequest> _approvals = [];
+    private List<ProductionItem> _productions = [];
+
+    private IEnumerable<ApprovalRequest> _pendingApprovals => _approvals.Where(a => a.Status == "Pending");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _approvals = (await ProductionService.GetApprovalRequestsAsync()).ToList();
+        _productions = (await ProductionService.GetProductionsAsync()).ToList();
+    }
+
+    private async Task ApproveAsync(Guid approvalId)
+    {
+        var success = await ProductionService.ApproveRequestAsync(approvalId, "Approved via Approval Queue");
+        if (success)
+        {
+            Snackbar.Add("Gate approved! Pipeline resumed autonomously.", Severity.Success);
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task RejectWithRegenerationAsync(Guid approvalId)
+    {
+        var success = await ProductionService.RejectRequestAsync(approvalId, "Regeneration requested by operator", regenerate: true);
+        if (success)
+        {
+            Snackbar.Add("Regeneration requested. Returning to drafting stage.", Severity.Warning);
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OpenInspector(ProductionItem? prod)
+    {
+        if (prod is null) return;
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        {
+            { x => x.Production, prod }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true
+        };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(prod.Title, parameters, options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadDataAsync();
+        }
+    }
+}

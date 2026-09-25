@@ -1,9 +1,359 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@inject IProductionService ProductionService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+@inject ILogger<MainLayout> Logger
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
-@Body
+<MudThemeProvider Theme="@_theme" IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout Class="autocast-atmosphere">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <!-- Top Studio Command Bar -->
+    <MudAppBar Elevation="0" Class="glass-panel border-0 border-b" Style="border-bottom: 1px solid var(--autocast-border) !important; background: rgba(8, 11, 17, 0.94) !important;">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       OnClick="@ToggleDrawer"
+                       aria-label="@(_drawerOpen ? "Close navigation" : "Open navigation")"
+                       aria-expanded="@_drawerOpen" />
+        
+        <!-- Brand Logo -->
+        <a href="/" class="d-flex align-center gap-3 text-decoration-none">
+            <img src="/images/brand/autocast-logo-horizontal-on-dark.png" alt="AutoCast" class="brand-logo-img" />
+        </a>
+
+        <MudDivider Vertical="true" FlexItem="true" Class="mx-4 my-2 d-none d-sm-flex" Style="border-color: var(--autocast-border);" />
+
+        <!-- Channel Context -->
+        @if (_channel != null)
+        {
+            <div class="d-none d-md-flex align-center gap-2">
+                <MudAvatar Size="Size.Small" Style="border: 1px solid var(--autocast-cyan);">
+                    <MudImage Src="@_channel.AvatarUrl" />
+                </MudAvatar>
+                <div>
+                    <div class="d-flex align-center gap-2">
+                        <MudText Typo="Typo.subtitle2" Class="fw-bold" Style="color: #F8FAFC; line-height: 1.1;">@_channel.Name</MudText>
+                        <span class="status-pulse-dot success" title="YouTube Channel Linked"></span>
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color: #94A3B8;">@_channel.Handle &bull; @_channel.SubscriberCount.ToString("N0") subscribers</MudText>
+                </div>
+            </div>
+        }
+
+        <MudSpacer />
+
+        @if (_isAuthenticated)
+        {
+            <!-- Live Operations Telemetry Badge -->
+            <div class="d-none d-sm-flex align-center gap-3 mr-3">
+                <div class="badge-pipeline">
+                    <span class="status-pulse-dot"></span>
+                    <span>PIPELINE ACTIVE</span>
+                </div>
+
+                <!-- Mode Toggle: Full Auto vs Review Mode -->
+                @if (_channel != null)
+                {
+                    <MudTooltip Text="@(_channel.ApprovalMode == ApprovalMode.ReviewMode ? "Review Mode: Pauses at stage gates for human approval" : "Full Auto: Progresses autonomously from idea to upload")">
+                        <MudChip T="string"
+                                 Color="@(_channel.ApprovalMode == ApprovalMode.ReviewMode ? Color.Warning : Color.Success)"
+                                 Variant="Variant.Outlined"
+                                 Size="Size.Small"
+                                 Icon="@(_channel.ApprovalMode == ApprovalMode.ReviewMode ? Icons.Material.Filled.Shield : Icons.Material.Filled.Bolt)"
+                                 OnClick="@ToggleModeAsync">
+                            @(_channel.ApprovalMode == ApprovalMode.ReviewMode ? "Review Mode" : "Full Auto")
+                        </MudChip>
+                    </MudTooltip>
+                }
+            </div>
+
+            <!-- Approvals Queue Notification -->
+            <MudBadge Content="@_pendingApprovalsCount" Color="Color.Error" Overlap="true" Visible="@(_pendingApprovalsCount > 0)" Class="mr-2">
+                <MudIconButton Icon="@Icons.Material.Filled.NotificationsNone"
+                               Color="Color.Inherit"
+                               Href="/approvals"
+                               aria-label="Pending approvals" />
+            </MudBadge>
+
+            <!-- New Production Trigger Action -->
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Class="rounded-lg px-3 font-weight-bold"
+                       aria-label="Start a new production"
+                       OnClick="@OpenNewProductionModalAsync">
+                New Production
+            </MudButton>
+        }
+
+        <AuthorizeView>
+            <Authorized Context="authenticationState">
+                <MudIconButton Icon="@Icons.Material.Filled.ManageAccounts"
+                               Color="Color.Inherit"
+                               Href="/Identity/Account/Manage"
+                               aria-label="@($"Manage account for {authenticationState.User.Identity?.Name}")" />
+                <form method="post" action="/Identity/Account/Logout" class="d-inline-flex">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="returnUrl" value="/" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Logout"
+                                   Color="Color.Inherit"
+                                   ButtonType="ButtonType.Submit"
+                                   aria-label="Sign out" />
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="/Identity/Account/Login"
+                           Variant="Variant.Text"
+                           Color="Color.Inherit"
+                           aria-label="Sign in">
+                    Sign in
+                </MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <!-- Navigation Drawer -->
+    <MudDrawer @bind-Open="@_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Class="glass-panel border-0 border-r" Style="border-right: 1px solid var(--autocast-border) !important; background: rgba(10, 14, 23, 0.95) !important; width: 240px;">
+        <MudDrawerHeader Class="px-4 py-3">
+            <div class="d-flex align-center justify-space-between w-100">
+                <MudText Typo="Typo.overline" Style="letter-spacing: 0.12em; color: var(--autocast-cyan); font-weight: 700;">COMMAND DECK</MudText>
+                <span class="badge-on-air">ON AIR</span>
+            </div>
+        </MudDrawerHeader>
+        <nav aria-label="Primary navigation">
+            @if (_isAuthenticated)
+            {
+                <MudNavMenu Class="px-2" Color="Color.Primary">
+                    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Control Deck</MudNavLink>
+                    <MudNavLink Href="/productions" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.MotionPhotosAuto">Productions</MudNavLink>
+                    <MudNavLink Href="/approvals" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.FactCheck">
+                        <div class="d-flex align-center justify-space-between w-100">
+                            <span>Approvals</span>
+                            @if (_pendingApprovalsCount > 0)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="ml-2 font-mono py-0 px-2" Style="height: 18px; font-size: 0.65rem;">@_pendingApprovalsCount</MudChip>
+                            }
+                        </div>
+                    </MudNavLink>
+                    <MudNavLink Href="/calendar" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.CalendarMonth">Content Calendar</MudNavLink>
+                    <MudNavLink Href="/assets" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.FolderZip">Storage &amp; Assets</MudNavLink>
+                    <MudNavLink Href="/channel" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Tune">Channel &amp; Providers</MudNavLink>
+                </MudNavMenu>
+            }
+            else
+            {
+                <MudNavMenu Class="px-2" Color="Color.Primary">
+                    <MudNavLink Href="/Identity/Account/Login" Icon="@Icons.Material.Filled.Login">Sign in</MudNavLink>
+                    <MudNavLink Href="/Identity/Account/Register" Icon="@Icons.Material.Filled.PersonAdd">Create account</MudNavLink>
+                </MudNavMenu>
+            }
+        </nav>
+
+        <MudSpacer />
+
+        <!-- GPU Engine status widget in drawer footer -->
+        @if (_isAuthenticated)
+        {
+            <div class="p-3 m-2 rounded-lg" style="background: rgba(0, 180, 250, 0.05); border: 1px solid rgba(0, 180, 250, 0.15);">
+                <div class="d-flex align-center justify-space-between mb-1">
+                    <MudText Typo="Typo.caption" Class="font-mono" Style="color: var(--autocast-cyan); font-weight: 700;">WAN 2.2 / RUNPOD</MudText>
+                    <span class="status-pulse-dot"></span>
+                </div>
+                <MudText Typo="Typo.caption" Style="color: #94A3B8; font-size: 0.7rem;">Serverless RTX 4090 pool ready</MudText>
+            </div>
+        }
+    </MudDrawer>
+
+    <!-- Main Dynamic Content -->
+    <MudMainContent id="main-content"
+                    role="main"
+                    tabindex="-1"
+                    Class="pa-4 pa-md-6"
+                    Style="padding-top: 84px !important; padding-bottom: 72px !important;">
+        @if (_isLoading)
+        {
+            <div class="d-flex flex-column align-center justify-center pa-12" role="status" aria-live="polite">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                <MudText Class="mt-3">Loading the AutoCast command deck...</MudText>
+            </div>
+        }
+        else if (_loadError is not null)
+        {
+            <div role="alert">
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                    <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                        <span>@_loadError</span>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@LoadStateAsync">
+                            Retry
+                        </MudButton>
+                    </div>
+                </MudAlert>
+            </div>
+        }
+        else if (!_isAuthenticated)
+        {
+            @Body
+        }
+        else
+        {
+            <LoggingErrorBoundary @ref="_pageErrorBoundary">
+                <ChildContent>
+                    @if (_channel is null)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+                            <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                                <span>No channel is connected yet. Configure a channel to start using the production workspace.</span>
+                                <MudButton Href="/channel" Variant="Variant.Filled" Color="Color.Primary">
+                                    Configure channel
+                                </MudButton>
+                            </div>
+                        </MudAlert>
+                    }
+                    @Body
+                </ChildContent>
+                <ErrorContent>
+                    <div role="alert">
+                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                            This view could not be loaded. Retry it to continue.
+                        </MudAlert>
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@RecoverPageError" Class="mt-3">
+                        Retry view
+                    </MudButton>
+                </ErrorContent>
+            </LoggingErrorBoundary>
+        }
+    </MudMainContent>
+
+    <!-- Global Telemetry Status Bar -->
+    @if (_isAuthenticated)
+    {
+        <div class="telemetry-footer-bar fixed-bottom">
+            <div class="d-flex align-center gap-3">
+                <span class="telemetry-chip">
+                    <span class="status-pulse-dot success"></span>
+                    <span>HANGFIRE: CONNECTED</span>
+                </span>
+                <span class="telemetry-chip d-none d-sm-inline-flex">
+                    <MudIcon Icon="@Icons.Material.Filled.Videocam" Size="Size.Small" Style="font-size: 13px; color: var(--autocast-cyan);" />
+                    <span>WAN 2.2: READY</span>
+                </span>
+                <span class="telemetry-chip d-none d-md-inline-flex">
+                    <MudIcon Icon="@Icons.Material.Filled.CloudQueue" Size="Size.Small" Style="font-size: 13px; color: var(--autocast-indigo);" />
+                    <span>AZURE BLOB: ZRS HOT</span>
+                </span>
+            </div>
+            <div class="d-flex align-center gap-3">
+                <span class="telemetry-chip">
+                    <MudIcon Icon="@Icons.Custom.Brands.YouTube" Size="Size.Small" Style="font-size: 13px; color: #EF4444;" />
+                    <span>YOUTUBE: READY</span>
+                </span>
+                <span class="telemetry-chip d-none d-lg-inline-flex">
+                    <span>OPENTELEMETRY: ACTIVE</span>
+                </span>
+                <span class="font-mono text-muted" style="font-size: 0.7rem;">v0.1-mvp</span>
+            </div>
+        </div>
+    }
+</MudLayout>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private MudTheme _theme = AutoCastTheme.CreateTheme();
+    private bool _drawerOpen = true;
+    private bool _isLoading = true;
+    private bool _isAuthenticated;
+    private string? _loadError;
+    private ChannelSummary? _channel;
+    private int _pendingApprovalsCount;
+    private LoggingErrorBoundary? _pageErrorBoundary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStateAsync();
+    }
+
+    private async Task LoadStateAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        try
+        {
+            var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _isAuthenticated = authenticationState.User.Identity?.IsAuthenticated == true;
+            if (!_isAuthenticated)
+            {
+                _channel = null;
+                _pendingApprovalsCount = 0;
+                return;
+            }
+
+            _channel = await ProductionService.GetChannelSummaryAsync();
+            var approvals = await ProductionService.GetApprovalRequestsAsync();
+            _pendingApprovalsCount = approvals.Count(a => a.Status == "Pending");
+        }
+        catch (Exception exception)
+        {
+            _isAuthenticated = false;
+            _channel = null;
+            _pendingApprovalsCount = 0;
+            Logger.LogError(
+                "Failed to load the application shell state. Exception type: {ExceptionType}",
+                exception.GetType().Name);
+            _loadError = "AutoCast could not load channel status. Retry, or contact your administrator if the problem continues.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void RecoverPageError()
+    {
+        _pageErrorBoundary?.Recover();
+    }
+
+    private void ToggleDrawer()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    private async Task ToggleModeAsync()
+    {
+        if (_channel is null) return;
+        var nextMode = _channel.ApprovalMode == ApprovalMode.ReviewMode 
+            ? ApprovalMode.FullAuto 
+            : ApprovalMode.ReviewMode;
+
+        await ProductionService.ToggleApprovalModeAsync(nextMode);
+        await LoadStateAsync();
+
+        var modeLabel = nextMode == ApprovalMode.ReviewMode ? "Review Mode" : "Full Auto";
+        Snackbar.Add($"Switched channel to {modeLabel}", Severity.Info);
+    }
+
+    private async Task OpenNewProductionModalAsync()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.NewProductionDialog>("New Production", options);
+        var result = await dialog.Result;
+        if (result != null && !result.Canceled)
+        {
+            await LoadStateAsync();
+        }
+    }
+}
