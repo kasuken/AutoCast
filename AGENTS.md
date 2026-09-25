@@ -24,6 +24,8 @@ Standard .NET workflow applies once the solution exists: `dotnet build`, `dotnet
 
 **MCP servers:** Playwright MCP is configured (`.mcp.json` for Claude Code, `.vscode/mcp.json` for VS Code) — use it to verify the Blazor UI in a real browser.
 
+**Agent skills:** Repo skills live in `.claude/skills/` (single location read by both Copilot and Claude Code): `frontend-design`, `csharp-async`, `dotnet-best-practices`, `dotnet-timezone`. Use `frontend-design` for any UI work.
+
 ## Core Architecture Principle
 
 AutoCast is a **workflow orchestrator**, not one large AI prompt or a single background method (never `GenerateEverythingAndUpload()`). Every pipeline stage must be:
