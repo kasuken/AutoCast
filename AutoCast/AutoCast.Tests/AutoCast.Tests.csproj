@@ -31,6 +31,7 @@
     <ProjectReference Include="..\AutoCast.Domain\AutoCast.Domain.csproj" />
     <ProjectReference Include="..\AutoCast.Application\AutoCast.Application.csproj" />
     <ProjectReference Include="..\AutoCast.Infrastructure\AutoCast.Infrastructure.csproj" />
+    <ProjectReference Include="..\AutoCast.Providers\AutoCast.Providers.csproj" />
     <ProjectReference Include="..\AutoCast.Web\AutoCast.Web.csproj" />
   </ItemGroup>
 

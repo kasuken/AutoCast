@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AutoCast.Domain\AutoCast.Domain.csproj" />
+    <ProjectReference Include="..\AutoCast.Providers\AutoCast.Providers.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

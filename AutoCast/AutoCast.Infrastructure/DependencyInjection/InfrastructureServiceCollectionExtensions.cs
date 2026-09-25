@@ -1,5 +1,8 @@
+using AutoCast.Application.Abstractions;
+using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Persistence;
+using AutoCast.Infrastructure.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +44,23 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddHealthChecks()
             .AddDbContextCheck<AutoCastDbContext>("postgres", tags: ["ready"]);
+
+        services.AddScoped<IChannelRepository, EfChannelRepository>();
+        services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
+        services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
+
+        services.AddSingleton<IValidateOptions<KeyVaultOptions>>(new KeyVaultOptionsValidator());
+        services.AddOptions<KeyVaultOptions>()
+            .Configure(options => options.VaultUri = configuration[KeyVaultOptions.VaultUriConfigurationKey])
+            .ValidateOnStart();
+
+        services.AddSingleton<ISecretResolver>(serviceProvider =>
+        {
+            var keyVaultOptions = serviceProvider.GetRequiredService<IOptions<KeyVaultOptions>>().Value;
+            return string.IsNullOrWhiteSpace(keyVaultOptions.VaultUri)
+                ? new NullSecretResolver()
+                : new KeyVaultSecretResolver(Options.Create(keyVaultOptions));
+        });
 
         return services;
     }
