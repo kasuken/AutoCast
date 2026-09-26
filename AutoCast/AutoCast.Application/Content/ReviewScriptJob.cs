@@ -155,10 +155,13 @@ public sealed class ReviewScriptJob(
         }
 
         _logger.LogInformation(
-            "Recorded script review {ReviewNumber} for script {ScriptId} (production {ProductionId}): disposition {Disposition}, {FindingCount} finding(s).",
+            "Recorded script review {ReviewNumber} for script {ScriptId} (production {ProductionId}) from provider {ProviderName} " +
+            "(prompt {PromptVersion}): disposition {Disposition}, {FindingCount} finding(s).",
             request.ReviewNumber,
             script.Id,
             production.Id,
+            artifact.Provenance?.ProviderName,
+            artifact.Provenance?.PromptVersion,
             disposition,
             findings.Count);
 
