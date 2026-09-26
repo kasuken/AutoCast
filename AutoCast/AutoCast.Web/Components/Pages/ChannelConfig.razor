@@ -497,9 +497,9 @@ else
         {
             Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
         }
-        catch (UnauthorizedAccessException)
+        catch (ChannelNotFoundException)
         {
-            Snackbar.Add("You are not authorized to edit this channel.", Severity.Error);
+            Snackbar.Add("This channel could not be found.", Severity.Error);
         }
         finally
         {

@@ -44,8 +44,10 @@ public interface IChannelService
     /// <param name="profileSettings">The new profile settings.</param>
     /// <param name="nowUtc">The current UTC instant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <exception cref="InvalidOperationException">The channel does not exist.</exception>
-    /// <exception cref="UnauthorizedAccessException"><paramref name="actorUserId"/> does not own the channel.</exception>
+    /// <exception cref="ChannelNotFoundException">
+    /// The channel does not exist, or <paramref name="actorUserId"/> does not own it - the two
+    /// cases are indistinguishable to the caller (TASK-CHANNEL-05).
+    /// </exception>
     Task<ChannelSnapshot> UpdateProfileAsync(
         Guid channelId,
         string actorUserId,
@@ -61,8 +63,10 @@ public interface IChannelService
     /// <param name="strategySettings">The new strategy settings.</param>
     /// <param name="nowUtc">The current UTC instant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <exception cref="InvalidOperationException">The channel does not exist.</exception>
-    /// <exception cref="UnauthorizedAccessException"><paramref name="actorUserId"/> does not own the channel.</exception>
+    /// <exception cref="ChannelNotFoundException">
+    /// The channel does not exist, or <paramref name="actorUserId"/> does not own it - the two
+    /// cases are indistinguishable to the caller (TASK-CHANNEL-05).
+    /// </exception>
     Task<ChannelSnapshot> UpdateStrategyAsync(
         Guid channelId,
         string actorUserId,
