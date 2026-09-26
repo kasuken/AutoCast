@@ -55,13 +55,22 @@ public sealed record ResearchArtifact : IArtifactDocument
 
     public IReadOnlyList<string> Counterarguments { get; init; } = [];
 
+    /// <summary>
+    /// Records how this research document was produced (TASK-CONTENT-08): the provider, model, and
+    /// prompt version, so a later audit can trace a research artifact back to the exact call that
+    /// generated it. <see langword="null"/> for research documents that predate this field or that
+    /// were entered manually.
+    /// </summary>
+    public ArtifactProvenance? Provenance { get; init; }
+
     public static ResearchArtifact Create(
         int versionNumber,
         string summary,
         DateTimeOffset generatedAtUtc,
         IReadOnlyList<ResearchSourceArtifact> sources,
         IReadOnlyList<ResearchClaimArtifact> claims,
-        IReadOnlyList<string>? counterarguments = null)
+        IReadOnlyList<string>? counterarguments = null,
+        ArtifactProvenance? provenance = null)
     {
         var artifact = new ResearchArtifact
         {
@@ -71,7 +80,8 @@ public sealed record ResearchArtifact : IArtifactDocument
             GeneratedAtUtc = generatedAtUtc,
             Sources = sources,
             Claims = claims,
-            Counterarguments = counterarguments ?? []
+            Counterarguments = counterarguments ?? [],
+            Provenance = provenance
         };
         artifact.Validate();
         return artifact;
@@ -127,6 +137,8 @@ public sealed record ResearchArtifact : IArtifactDocument
                     $"Claim {claim.Id} sourceIds must reference one or more sources that exist in this research document.");
             }
         }
+
+        Provenance?.Validate(errors, nameof(Provenance));
 
         if (errors.Count > 0)
         {

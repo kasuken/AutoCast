@@ -5,7 +5,12 @@ namespace AutoCast.Domain.Artifacts;
 /// <summary>A single review finding raised against one script section.</summary>
 public sealed record ReviewFindingArtifact
 {
-    public required Guid ScriptSectionId { get; init; }
+    /// <summary>
+    /// The script section this finding applies to, or <see langword="null"/> for a holistic
+    /// finding not tied to a single section (e.g. a hook-repetition risk, or an overall duration
+    /// finding).
+    /// </summary>
+    public Guid? ScriptSectionId { get; init; }
 
     public required ReviewFindingSeverity Severity { get; init; }
 
@@ -36,13 +41,21 @@ public sealed record ScriptReviewArtifact : IArtifactDocument
 
     public required IReadOnlyList<ReviewFindingArtifact> Findings { get; init; }
 
+    /// <summary>
+    /// Records how this review was produced (TASK-CONTENT-08): the provider, model, and prompt
+    /// version, so a later audit can trace an automated review back to the exact call that
+    /// generated it. <see langword="null"/> for a manual/human review.
+    /// </summary>
+    public ArtifactProvenance? Provenance { get; init; }
+
     public static ScriptReviewArtifact Create(
         int artifactVersion,
         ReviewDisposition disposition,
         string reviewer,
         DateTimeOffset reviewedAtUtc,
         IReadOnlyList<ReviewFindingArtifact> findings,
-        int reviewNumber = 1)
+        int reviewNumber = 1,
+        ArtifactProvenance? provenance = null)
     {
         var artifact = new ScriptReviewArtifact
         {
@@ -52,7 +65,8 @@ public sealed record ScriptReviewArtifact : IArtifactDocument
             Disposition = disposition,
             Reviewer = reviewer,
             ReviewedAtUtc = reviewedAtUtc,
-            Findings = findings
+            Findings = findings,
+            Provenance = provenance
         };
         artifact.Validate();
         return artifact;
@@ -86,6 +100,8 @@ public sealed record ScriptReviewArtifact : IArtifactDocument
         {
             errors.Add("A review that is not a Pass must include at least one finding.");
         }
+
+        Provenance?.Validate(errors, nameof(Provenance));
 
         if (errors.Count > 0)
         {

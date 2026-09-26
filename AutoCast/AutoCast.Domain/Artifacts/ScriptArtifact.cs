@@ -37,6 +37,14 @@ public sealed record ScriptArtifact : IArtifactDocument
 
     public required DateTimeOffset GeneratedAtUtc { get; init; }
 
+    /// <summary>
+    /// Records how this script version was produced (TASK-CONTENT-08): the provider, model, and
+    /// prompt version, so a later audit can trace a script artifact back to the exact call that
+    /// generated it. <see langword="null"/> for scripts that predate this field or that were
+    /// entered manually.
+    /// </summary>
+    public ArtifactProvenance? Provenance { get; init; }
+
     public static ScriptArtifact Create(
         int versionNumber,
         string hook,
@@ -44,7 +52,8 @@ public sealed record ScriptArtifact : IArtifactDocument
         IReadOnlyList<ScriptSectionArtifact> sections,
         string conclusion,
         string callToAction,
-        DateTimeOffset generatedAtUtc)
+        DateTimeOffset generatedAtUtc,
+        ArtifactProvenance? provenance = null)
     {
         var artifact = new ScriptArtifact
         {
@@ -55,7 +64,8 @@ public sealed record ScriptArtifact : IArtifactDocument
             Sections = sections,
             Conclusion = conclusion,
             CallToAction = callToAction,
-            GeneratedAtUtc = generatedAtUtc
+            GeneratedAtUtc = generatedAtUtc,
+            Provenance = provenance
         };
         artifact.Validate();
         return artifact;
@@ -93,6 +103,8 @@ public sealed record ScriptArtifact : IArtifactDocument
                 errors.Add("Script sections must use consecutive, one-based ordering.");
             }
         }
+
+        Provenance?.Validate(errors, nameof(Provenance));
 
         if (errors.Count > 0)
         {

@@ -7,6 +7,7 @@ using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.HealthChecks;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
+using AutoCast.Providers.Common;
 using AutoCast.Providers.Llm;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -63,7 +64,33 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ITopicGenerationService, TopicGenerationService>();
         services.AddScoped<IContentIdeaService, ContentIdeaService>();
         services.AddScoped<IProductionSchedulingService, ProductionSchedulingService>();
-        services.TryAddSingleton<ILLMProvider, UnconfiguredLlmProvider>();
+        services.AddOptions<AzureOpenAiOptions>()
+            .Configure(options => configuration.GetSection(AzureOpenAiOptions.SectionName).Bind(options))
+            .ValidateOnStart();
+
+        // AzureOpenAiLlmProvider (TASK-CONTENT-01) replaces UnconfiguredLlmProvider as the
+        // registered ILLMProvider: it resolves its own settings from AzureOpenAiOptions and fails
+        // closed with a Configuration outcome per call when they are missing (DISC-01), so no
+        // environment (including one with no Azure OpenAI resource configured, such as local
+        // development or CI) needs a different registration - UnconfiguredLlmProvider itself is
+        // kept only as a direct test double, not wired here anymore.
+        services.TryAddSingleton(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AzureOpenAiOptions>>().Value;
+            return new AzureOpenAiProviderSettings(
+                options.Endpoint,
+                options.ApiKey,
+                options.ChatDeployment,
+                string.IsNullOrWhiteSpace(options.ApiVersion) ? AzureOpenAiProviderSettings.DefaultApiVersion : options.ApiVersion);
+        });
+        services.AddHttpClient<ILLMProvider, AzureOpenAiLlmProvider>((serviceProvider, httpClient) =>
+        {
+            var settings = serviceProvider.GetRequiredService<AzureOpenAiProviderSettings>();
+            if (!string.IsNullOrWhiteSpace(settings.Endpoint) && Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var baseUri))
+            {
+                httpClient.BaseAddress = baseUri;
+            }
+        });
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
