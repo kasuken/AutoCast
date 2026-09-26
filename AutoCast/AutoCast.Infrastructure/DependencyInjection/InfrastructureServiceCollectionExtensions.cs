@@ -83,14 +83,14 @@ public static class InfrastructureServiceCollectionExtensions
                 options.ChatDeployment,
                 string.IsNullOrWhiteSpace(options.ApiVersion) ? AzureOpenAiProviderSettings.DefaultApiVersion : options.ApiVersion);
         });
-        services.AddHttpClient<ILLMProvider, AzureOpenAiLlmProvider>((serviceProvider, httpClient) =>
-        {
-            var settings = serviceProvider.GetRequiredService<AzureOpenAiProviderSettings>();
-            if (!string.IsNullOrWhiteSpace(settings.Endpoint) && Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var baseUri))
-            {
-                httpClient.BaseAddress = baseUri;
-            }
-        });
+        services.AddHttpClient<ILLMProvider, AzureOpenAiLlmProvider>(ConfigureAzureOpenAiHttpClient);
+
+        // AzureOpenAiResearchProvider (TASK-CONTENT-02, DISC-01: "the same Azure OpenAI deployment"
+        // for research) shares AzureOpenAiProviderSettings with the LLM provider above but gets its
+        // own named HttpClient, matching the one-typed-client-per-adapter convention used everywhere
+        // else in this method.
+        services.AddHttpClient<IResearchProvider, AzureOpenAiResearchProvider>(ConfigureAzureOpenAiHttpClient);
+
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
@@ -115,5 +115,14 @@ public static class InfrastructureServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    private static void ConfigureAzureOpenAiHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+    {
+        var settings = serviceProvider.GetRequiredService<AzureOpenAiProviderSettings>();
+        if (!string.IsNullOrWhiteSpace(settings.Endpoint) && Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var baseUri))
+        {
+            httpClient.BaseAddress = baseUri;
+        }
     }
 }

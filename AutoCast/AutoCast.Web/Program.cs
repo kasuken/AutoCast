@@ -23,6 +23,7 @@ builder.Services.AddAutoCastObservability(builder.Configuration, "AutoCast.Web")
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
+builder.Services.AddAutoCastContentJobs();
 builder.Services.AddAutoCastHealthChecks();
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
     {

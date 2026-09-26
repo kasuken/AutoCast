@@ -1,8 +1,4 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using AutoCast.Domain.Artifacts;
 using AutoCast.Domain.Enums;
 using AutoCast.Providers.Common;
@@ -11,10 +7,11 @@ namespace AutoCast.Providers.Llm;
 
 /// <summary>
 /// <see cref="ILLMProvider"/> adapter for Azure OpenAI chat completions with JSON-mode structured
-/// output (DISC-01). Every call is bounded by <see cref="ProviderCallExecutor"/>, resolves its own
-/// configuration from an injected <see cref="AzureOpenAiProviderSettings"/> rather than a global
-/// static, and fails closed with a <see cref="ProviderFailureCategory.Configuration"/> outcome when
-/// required settings are missing - it never fabricates a success.
+/// output (DISC-01). Every call is bounded by <see cref="ProviderCallExecutor"/> (via the shared
+/// <see cref="AzureOpenAiChatCompletionClient"/>), resolves its own configuration from an injected
+/// <see cref="AzureOpenAiProviderSettings"/> rather than a global static, and fails closed with a
+/// <see cref="ProviderFailureCategory.Configuration"/> outcome when required settings are missing -
+/// it never fabricates a success.
 /// </summary>
 /// <remarks>
 /// The prompt only asks the model for the artifact's <em>content</em> fields (topic/angle/...,
@@ -44,10 +41,7 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
     /// <summary>The prompt version recorded on generated script reviews.</summary>
     public const string ReviewPromptVersion = "review-v1";
 
-    private static readonly JsonSerializerOptions CompletionJsonOptions = new(JsonSerializerDefaults.Web);
-
-    private readonly HttpClient _httpClient;
-    private readonly AzureOpenAiProviderSettings _settings;
+    private readonly AzureOpenAiChatCompletionClient _client;
 
     /// <summary>
     /// Creates an <see cref="AzureOpenAiLlmProvider"/>.
@@ -60,10 +54,7 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
     /// <param name="settings">The resolved, non-secret-logging Azure OpenAI configuration.</param>
     public AzureOpenAiLlmProvider(HttpClient httpClient, AzureOpenAiProviderSettings settings)
     {
-        ArgumentNullException.ThrowIfNull(httpClient);
-        ArgumentNullException.ThrowIfNull(settings);
-        _httpClient = httpClient;
-        _settings = settings;
+        _client = new AzureOpenAiChatCompletionClient(httpClient, settings);
     }
 
     /// <inheritdoc />
@@ -75,12 +66,12 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
 
-        return ExecuteAsync(
+        return _client.ExecuteAsync(
+            ProviderName,
             options,
-            cancellationToken,
             async linkedToken =>
             {
-                var systemPrompt =
+                const string systemPrompt =
                     "You are AutoCast's content-planning assistant. Given a channel's profile and " +
                     "editorial constraints, propose exactly one new video topic idea. Respond with a " +
                     "single JSON object with exactly these fields: topic (string), angle (string), " +
@@ -98,8 +89,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     targetDurationSeconds = request.TargetDurationSeconds
                 });
 
-                var content = await CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
-                var dto = ParseCompletion<TopicCompletionDto>(content);
+                var content = await _client.CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
+                var dto = AzureOpenAiChatCompletionClient.ParseCompletion<TopicCompletionDto>(content);
                 return TopicArtifact.Create(
                     dto.Topic,
                     dto.Angle,
@@ -109,7 +100,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     DateTimeOffset.UtcNow,
                     BuildProvenance(TopicPromptVersion),
                     artifactVersion: 1);
-            });
+            },
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -121,12 +113,12 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
 
-        return ExecuteAsync(
+        return _client.ExecuteAsync(
+            ProviderName,
             options,
-            cancellationToken,
             async linkedToken =>
             {
-                var systemPrompt =
+                const string systemPrompt =
                     "You are AutoCast's scriptwriting assistant. Write a narration script for the " +
                     "given topic, grounded strictly in the given research: every factual claim in the " +
                     "narration must be supported by one of the supplied research claims or facts. " +
@@ -148,8 +140,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     counterarguments = request.Research.Counterarguments
                 });
 
-                var content = await CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
-                var dto = ParseCompletion<ScriptCompletionDto>(content);
+                var content = await _client.CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
+                var dto = AzureOpenAiChatCompletionClient.ParseCompletion<ScriptCompletionDto>(content);
                 if (dto.Sections is null || dto.Sections.Count == 0)
                 {
                     throw new ArtifactContractException(["The language model response omitted script sections."]);
@@ -175,7 +167,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     dto.CallToAction,
                     DateTimeOffset.UtcNow,
                     BuildProvenance(ScriptPromptVersion));
-            });
+            },
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -187,12 +180,12 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
 
-        return ExecuteAsync(
+        return _client.ExecuteAsync(
+            ProviderName,
             options,
-            cancellationToken,
             async linkedToken =>
             {
-                var systemPrompt =
+                const string systemPrompt =
                     "You are AutoCast's script-review assistant, performing a second, independent " +
                     "pass over a generated narration script before it is approved for rendering. " +
                     "Check for hallucinated or unsupported claims against the given research, " +
@@ -216,8 +209,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     previousScriptHooks = request.PreviousScriptHooks
                 });
 
-                var content = await CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
-                var dto = ParseCompletion<ReviewCompletionDto>(content);
+                var content = await _client.CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
+                var dto = AzureOpenAiChatCompletionClient.ParseCompletion<ReviewCompletionDto>(content);
                 var sectionIdsByOrder = request.Script.Sections.ToDictionary(section => section.Order, section => section.Id);
 
                 var findings = (dto.Findings ?? [])
@@ -244,140 +237,8 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
                     findings,
                     request.ReviewNumber,
                     BuildProvenance(ReviewPromptVersion));
-            });
-    }
-
-    private async Task<ProviderOutcome<TArtifact>> ExecuteAsync<TArtifact>(
-        ProviderCallOptions options,
-        CancellationToken cancellationToken,
-        Func<CancellationToken, Task<TArtifact>> operation)
-    {
-        if (!_settings.IsConfigured)
-        {
-            return ProviderOutcome<TArtifact>.Failed(ProviderFailure.Create(
-                ProviderFailureCategory.Configuration,
-                ProviderName,
-                "Azure OpenAI is not configured (Providers:AzureOpenAI:Endpoint/ApiKey/ChatDeployment). See DISC-01.",
-                options.CorrelationId,
-                DateTimeOffset.UtcNow));
-        }
-
-        try
-        {
-            return await ProviderCallExecutor.ExecuteAsync(ProviderName, options, operation, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (AzureOpenAiHttpException exception)
-        {
-            return ProviderOutcome<TArtifact>.Failed(ProviderFailure.Create(
-                exception.Category,
-                ProviderName,
-                exception.Message,
-                options.CorrelationId,
-                DateTimeOffset.UtcNow,
-                exception.RetryAfter));
-        }
-    }
-
-    private async Task<string> CompleteAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken)
-    {
-        var requestUri =
-            $"openai/deployments/{Uri.EscapeDataString(_settings.ChatDeployment!)}/chat/completions" +
-            $"?api-version={Uri.EscapeDataString(_settings.ApiVersion)}";
-
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, requestUri);
-        httpRequest.Headers.TryAddWithoutValidation("api-key", _settings.ApiKey);
-        httpRequest.Content = JsonContent.Create(new ChatCompletionRequestDto(
-            [
-                new ChatMessageDto("system", systemPrompt),
-                new ChatMessageDto("user", userPrompt)
-            ],
-            new ChatResponseFormatDto("json_object"),
-            Temperature: 0.4));
-
-        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
-        }
-
-        var completion = await response.Content
-            .ReadFromJsonAsync<ChatCompletionResponseDto>(CompletionJsonOptions, cancellationToken)
-            .ConfigureAwait(false);
-        var messageContent = completion?.Choices?.FirstOrDefault()?.Message?.Content;
-        if (string.IsNullOrWhiteSpace(messageContent))
-        {
-            throw new ArtifactContractException(["The language model response contained no completion content."]);
-        }
-
-        return messageContent;
-    }
-
-    private static async Task<AzureOpenAiHttpException> BuildHttpExceptionAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-        var statusCode = (int)response.StatusCode;
-
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-        {
-            return new AzureOpenAiHttpException(
-                ProviderFailureCategory.RateLimited,
-                $"Azure OpenAI rejected the call with HTTP {statusCode} (rate limited).",
-                response.Headers.RetryAfter is { } retryAfter ? ResolveRetryAfter(retryAfter) : null);
-        }
-
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-        {
-            return new AzureOpenAiHttpException(
-                ProviderFailureCategory.Permanent,
-                $"Azure OpenAI rejected the call with HTTP {statusCode} (authorization failed).",
-                null);
-        }
-
-        if (statusCode is >= 500)
-        {
-            return new AzureOpenAiHttpException(
-                ProviderFailureCategory.Transient,
-                $"Azure OpenAI returned a transient HTTP {statusCode} error.",
-                null);
-        }
-
-        // A secret-free, size-bounded excerpt only: never the full response body, which could echo
-        // request content back (NFR-SEC-01).
-        var excerpt = body.Length > 256 ? body[..256] : body;
-        return new AzureOpenAiHttpException(
-            ProviderFailureCategory.Validation,
-            $"Azure OpenAI rejected the call with HTTP {statusCode}: {excerpt}",
-            null);
-    }
-
-    private static async Task<string> SafeReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            return string.Empty;
-        }
-    }
-
-    private static TimeSpan? ResolveRetryAfter(RetryConditionHeaderValue retryAfter) =>
-        retryAfter.Delta ?? (retryAfter.Date is { } date ? date - DateTimeOffset.UtcNow : null);
-
-    private static TDto ParseCompletion<TDto>(string json)
-    {
-        try
-        {
-            var dto = JsonSerializer.Deserialize<TDto>(json, CompletionJsonOptions);
-            return dto ?? throw new ArtifactContractException(["The language model response was an empty JSON payload."]);
-        }
-        catch (JsonException exception)
-        {
-            throw new ArtifactContractException([$"The language model response was not valid JSON: {exception.Message}"]);
-        }
+            },
+            cancellationToken);
     }
 
     private static ReviewFindingSeverity ParseSeverity(string? severity) => severity?.Trim().ToLowerInvariant() switch
@@ -393,30 +254,9 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
     {
         Kind = ContentIdeaProvenanceKind.Generated,
         ProviderName = ProviderName,
-        Model = _settings.ChatDeployment,
+        Model = _client.ChatDeployment,
         PromptVersion = promptVersion
     };
-
-    private sealed record ChatMessageDto(
-        [property: JsonPropertyName("role")] string Role,
-        [property: JsonPropertyName("content")] string Content);
-
-    private sealed record ChatResponseFormatDto(
-        [property: JsonPropertyName("type")] string Type);
-
-    private sealed record ChatCompletionRequestDto(
-        [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessageDto> Messages,
-        [property: JsonPropertyName("response_format")] ChatResponseFormatDto ResponseFormat,
-        [property: JsonPropertyName("temperature")] double Temperature);
-
-    private sealed record ChatCompletionResponseDto(
-        [property: JsonPropertyName("choices")] IReadOnlyList<ChatChoiceDto>? Choices);
-
-    private sealed record ChatChoiceDto(
-        [property: JsonPropertyName("message")] ChatResponseMessageDto? Message);
-
-    private sealed record ChatResponseMessageDto(
-        [property: JsonPropertyName("content")] string? Content);
 
     private sealed record TopicCompletionDto(
         string Topic, string Angle, string TargetAudience, string Rationale, int ExpectedDurationSeconds);
@@ -434,11 +274,4 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
         int? SectionOrder, string? Severity, string Description, string? RecommendedCorrection);
 
     private sealed record ReviewCompletionDto(IReadOnlyList<ReviewFindingCompletionDto>? Findings);
-
-    private sealed class AzureOpenAiHttpException(ProviderFailureCategory category, string message, TimeSpan? retryAfter)
-        : Exception(message)
-    {
-        public ProviderFailureCategory Category { get; } = category;
-        public TimeSpan? RetryAfter { get; } = retryAfter;
-    }
 }
