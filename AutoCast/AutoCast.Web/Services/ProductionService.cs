@@ -401,6 +401,174 @@ public class ProductionService : IProductionService
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ResearchDocumentModel>> GetResearchDocumentsAsync(
+        Guid productionId, string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var production = await _workflowExecutionRepository
+            .FindByProductionIdAsync(productionId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The requested production was not found.");
+
+        await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+        return production.ResearchDocuments
+            .OrderByDescending(document => document.VersionNumber)
+            .Select(MapResearchDocument)
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ScriptVersionModel>> GetScriptVersionsAsync(
+        Guid productionId, string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var production = await _workflowExecutionRepository
+            .FindByProductionIdAsync(productionId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The requested production was not found.");
+
+        await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+        return production.Scripts
+            .OrderByDescending(script => script.VersionNumber)
+            .Select(MapScriptVersion)
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<ScriptRevisionResult> CreateScriptRevisionAsync(
+        Guid productionId, string actorUserId, ScriptEditModel edit, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+        ArgumentNullException.ThrowIfNull(edit);
+
+        DomainProduction production;
+        try
+        {
+            production = await _workflowExecutionRepository
+                .FindByProductionIdAsync(productionId, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The requested production was not found.");
+
+            await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+            var sections = edit.Sections
+                .OrderBy(section => section.Order)
+                .Select(section => new Domain.Productions.ScriptSectionDraft(
+                    section.Order, section.Title, section.Narration, section.VisualDirection));
+            var script = production.AddScript(edit.Hook, edit.Intro, sections, edit.Conclusion, edit.CallToAction, DateTimeOffset.UtcNow);
+
+            // TODO(TASK-APPROVAL-03): once approval invalidation on artifact replacement lands,
+            // call it here with (ApprovalGate.Script, previousVersionNumber, actorUserId, "script
+            // manually edited", now) so a pending/approved Script-gate approval for the version
+            // this edit replaces is invalidated rather than silently left stale. Not implemented
+            // yet - see IChannelReadinessService's identical TASK-YT-02 deferral for the pattern.
+            await _workflowExecutionRepository.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return new ScriptRevisionResult(true, $"Created script version {script.VersionNumber}.", script.VersionNumber);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new ScriptRevisionResult(false, "You are not authorized to edit this production's script.");
+        }
+        catch (Domain.Common.DomainRuleViolationException ex)
+        {
+            return new ScriptRevisionResult(false, $"The edited script is invalid: {ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new ScriptRevisionResult(false, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return new ScriptRevisionResult(false, $"The edited script is invalid: {ex.Message}");
+        }
+        catch (ConcurrencyConflictException)
+        {
+            return new ScriptRevisionResult(
+                false, "This production was changed by another request while editing. Refresh and try again.");
+        }
+    }
+
+    private static ResearchDocumentModel MapResearchDocument(Domain.Productions.ResearchDocument document) => new()
+    {
+        Id = document.Id,
+        VersionNumber = document.VersionNumber,
+        Status = document.Status.ToString(),
+        Summary = document.Summary,
+        CreatedAtUtc = document.CreatedAtUtc.UtcDateTime,
+        Sources = document.Sources
+            .Select(source => new ResearchSourceModel
+            {
+                Id = source.Id,
+                Url = source.Url,
+                Title = source.Title,
+                Publisher = source.Publisher,
+                PublishedOn = source.PublishedOn,
+                Author = source.Author,
+                RetrievedAtUtc = source.RetrievedAtUtc.UtcDateTime,
+                Facts = source.FactTexts.ToList(),
+                Statistics = source.StatisticalClaims.ToList(),
+                Quotes = source.QuoteTexts.ToList()
+            })
+            .ToList(),
+        Claims = document.Claims
+            .Select(claim => new ResearchClaimModel
+            {
+                Id = claim.Id,
+                Text = claim.Text,
+                SourceIds = claim.ReferencedSourceIds.ToList()
+            })
+            .ToList(),
+        Counterarguments = document.CounterargumentTexts.ToList()
+    };
+
+    private static ScriptVersionModel MapScriptVersion(Domain.Productions.Script script) => new()
+    {
+        Id = script.Id,
+        VersionNumber = script.VersionNumber,
+        Status = script.Status.ToString(),
+        Hook = script.Hook,
+        Intro = script.Intro,
+        Conclusion = script.Conclusion,
+        CallToAction = script.CallToAction,
+        CreatedAtUtc = script.CreatedAtUtc.UtcDateTime,
+        Sections = script.Sections
+            .OrderBy(section => section.Order)
+            .Select(section => new ScriptSectionSummary
+            {
+                Id = section.Id,
+                Order = section.Order,
+                Title = section.Title,
+                Narration = section.Narration,
+                VisualDirection = section.VisualDirection
+            })
+            .ToList(),
+        Reviews = script.Reviews
+            .OrderByDescending(review => review.ReviewNumber)
+            .Select(review => new ScriptReviewModel
+            {
+                ReviewNumber = review.ReviewNumber,
+                Disposition = review.Disposition.ToString(),
+                Reviewer = review.Reviewer,
+                ReviewedAtUtc = review.ReviewedAtUtc.UtcDateTime,
+                Findings = review.FindingEntries
+                    .Select(finding => new ReviewFindingModel
+                    {
+                        ScriptSectionId = finding.ScriptSectionId,
+                        Severity = finding.Severity.ToString(),
+                        Disposition = finding.Disposition.ToString(),
+                        Description = finding.Description,
+                        RecommendedCorrection = finding.RecommendedCorrection
+                    })
+                    .ToList()
+            })
+            .ToList()
+    };
+
     private static WorkflowStepModel MapStepToModel(DomainWorkflowStep step, Guid workflowExecutionId, DomainProduction production)
     {
         var outputAsset = step.OutputAssetId.HasValue

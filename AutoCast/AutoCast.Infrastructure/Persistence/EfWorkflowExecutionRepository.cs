@@ -113,5 +113,35 @@ public sealed class EfWorkflowExecutionRepository(AutoCastDbContext dbContext) :
                 .LoadAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        // EPIC-CONTENT's job handlers (ResearchTopicJob/GenerateScriptJob/ReviewScriptJob) and the
+        // read-only Web pages backing TASK-CONTENT-03/TASK-CONTENT-06 all read/write
+        // Production.ResearchDocuments and Production.Scripts on a Production loaded through this
+        // same repository method, so those two navigations - and their own owned child collections,
+        // which EF likewise will not populate without an explicit Load - must be loaded here too,
+        // the same way the workflow graph above is.
+        await _dbContext.Entry(production)
+            .Collection("ResearchEntries")
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var document in production.ResearchDocuments)
+        {
+            await _dbContext.Entry(document).Collection("SourceEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+            await _dbContext.Entry(document).Collection("ClaimEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await _dbContext.Entry(production)
+            .Collection("ScriptEntries")
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var script in production.Scripts)
+        {
+            await _dbContext.Entry(script).Collection("SectionEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+            await _dbContext.Entry(script).Collection("ReviewEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var review in script.Reviews)
+            {
+                await _dbContext.Entry(review).Collection("Findings").LoadAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 }

@@ -107,4 +107,53 @@ public interface IProductionService
         string actorUserId,
         string? reason = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Loads every persisted research document version for a production, most recent first
+    /// (TASK-CONTENT-03), including each source, each claim's source-provenance links, and
+    /// counterarguments - reflecting durable state, not sample data.
+    /// </summary>
+    /// <param name="productionId">The production whose research to load.</param>
+    /// <param name="actorUserId">The identifier of the user requesting the research; must own the channel that owns the production.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The research documents, or an empty list when none exist yet.</returns>
+    /// <exception cref="InvalidOperationException">The production does not exist.</exception>
+    /// <exception cref="UnauthorizedAccessException"><paramref name="actorUserId"/> does not own the channel that owns the production.</exception>
+    Task<IReadOnlyList<ResearchDocumentModel>> GetResearchDocumentsAsync(
+        Guid productionId,
+        string actorUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Loads every persisted script version for a production, most recent first
+    /// (TASK-CONTENT-06), including each version's sections and recorded reviews with their
+    /// findings - reflecting durable state, not sample data.
+    /// </summary>
+    /// <param name="productionId">The production whose script versions to load.</param>
+    /// <param name="actorUserId">The identifier of the user requesting the scripts; must own the channel that owns the production.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The script versions, or an empty list when none exist yet.</returns>
+    /// <exception cref="InvalidOperationException">The production does not exist.</exception>
+    /// <exception cref="UnauthorizedAccessException"><paramref name="actorUserId"/> does not own the channel that owns the production.</exception>
+    Task<IReadOnlyList<ScriptVersionModel>> GetScriptVersionsAsync(
+        Guid productionId,
+        string actorUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates a new, additive script version by hand from edited content (TASK-CONTENT-06),
+    /// exactly as <c>GenerateScriptJob</c> would from a provider call - never overwriting or
+    /// removing a prior version. Never throws for expected rejection paths (unauthorized, no
+    /// production found, or invalid content); those are reported through the returned result's
+    /// <see cref="ScriptRevisionResult.Message"/>.
+    /// </summary>
+    /// <param name="productionId">The production to add the new script version to.</param>
+    /// <param name="actorUserId">The identifier of the editing user; must own the channel that owns the production.</param>
+    /// <param name="edit">The edited script content.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    Task<ScriptRevisionResult> CreateScriptRevisionAsync(
+        Guid productionId,
+        string actorUserId,
+        ScriptEditModel edit,
+        CancellationToken cancellationToken = default);
 }
