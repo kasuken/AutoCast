@@ -18,6 +18,7 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddMudServices();
 builder.Services.AddScoped<IProductionService, ProductionService>();
+builder.Services.AddAutoCastObservability(builder.Configuration, "AutoCast.Web");
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
