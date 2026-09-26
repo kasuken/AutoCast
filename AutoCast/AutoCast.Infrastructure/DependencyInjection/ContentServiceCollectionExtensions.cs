@@ -23,6 +23,7 @@ public static class ContentServiceCollectionExtensions
         services.TryAddSingleton(new ContentQualityOptions());
         services.AddScoped<IWorkflowStepHandler, ResearchTopicJob>();
         services.AddScoped<IWorkflowStepHandler, GenerateScriptJob>();
+        services.AddScoped<IWorkflowStepHandler, ReviewScriptJob>();
 
         return services;
     }
