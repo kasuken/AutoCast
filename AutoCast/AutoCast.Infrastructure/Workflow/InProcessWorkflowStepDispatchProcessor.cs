@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using AutoCast.Application.Workflow;
+using AutoCast.Application.Workflow.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -54,6 +56,20 @@ public sealed class InProcessWorkflowStepDispatchProcessor : BackgroundService
 
     private async Task ProcessDeliveryAsync(InProcessWorkflowStepDelivery delivery, CancellationToken cancellationToken)
     {
+        // Resumes the trace the dispatcher started (TASK-OBS-02) rather than beginning an unrelated
+        // one: WorkflowStepExecutor.ExecuteAsync starts its own child activity that picks up
+        // Activity.Current (this Consume activity) as its parent automatically.
+        var parentContext = WorkflowTraceContext.TryParse(delivery.TraceParent, delivery.TraceState);
+        using var activity = WorkflowTelemetry.StartStepActivity(
+            WorkflowTelemetry.ActivityNames.Consume,
+            delivery.Message.ProductionId,
+            delivery.Message.WorkflowExecutionId,
+            delivery.Message.WorkflowStepId,
+            delivery.Message.StepKey,
+            delivery.Message.AttemptNumber,
+            ActivityKind.Consumer,
+            parentContext);
+
         try
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -63,22 +79,33 @@ public sealed class InProcessWorkflowStepDispatchProcessor : BackgroundService
         }
         catch (WorkflowStepDispatchException ex) when (ex.IsPermanent)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "dead-lettered");
             _logger.LogError(
                 ex,
-                "Workflow step dispatch message with idempotency key {IdempotencyKey} failed permanently and was dead-lettered.",
-                delivery.Message.IdempotencyKey);
+                "Workflow step dispatch message with idempotency key {IdempotencyKey} for step {StepKey} " +
+                "attempt {AttemptNumber} on production {ProductionId} failed permanently and was dead-lettered.",
+                delivery.Message.IdempotencyKey,
+                delivery.Message.StepKey,
+                delivery.Message.AttemptNumber,
+                delivery.Message.ProductionId);
             _queue.DeadLetter(delivery);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The host is shutting down; let the delivery drop without treating shutdown as a processing failure.
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "shutdown");
         }
         catch (Exception ex)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "abandoned-for-redelivery");
             _logger.LogWarning(
                 ex,
-                "Workflow step dispatch message with idempotency key {IdempotencyKey} failed and was abandoned for redelivery.",
-                delivery.Message.IdempotencyKey);
+                "Workflow step dispatch message with idempotency key {IdempotencyKey} for step {StepKey} " +
+                "attempt {AttemptNumber} on production {ProductionId} failed and was abandoned for redelivery.",
+                delivery.Message.IdempotencyKey,
+                delivery.Message.StepKey,
+                delivery.Message.AttemptNumber,
+                delivery.Message.ProductionId);
             _queue.Abandon(delivery);
         }
     }

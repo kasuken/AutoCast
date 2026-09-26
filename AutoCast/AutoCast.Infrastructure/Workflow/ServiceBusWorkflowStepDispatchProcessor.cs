@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Azure.Messaging.ServiceBus;
 using AutoCast.Application.Workflow;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Infrastructure.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -71,12 +73,27 @@ public sealed class ServiceBusWorkflowStepDispatchProcessor : IHostedService, IA
     private async Task ProcessMessageAsync(ProcessMessageEventArgs args)
     {
         var receivedMessage = args.Message;
+        Activity? activity = null;
 
         try
         {
             var dispatchMessage = JsonSerializer.Deserialize<WorkflowStepDispatchMessage>(receivedMessage.Body.ToArray())
                 ?? throw new WorkflowStepDispatchException(
                     "The dispatch message body could not be deserialized.", isPermanent: true);
+
+            // Resumes the trace the dispatcher started (TASK-OBS-02) rather than beginning an
+            // unrelated one: WorkflowStepExecutor.ExecuteAsync starts its own child activity that
+            // picks up Activity.Current (this Consume activity) as its parent automatically.
+            var parentContext = WorkflowTraceContext.TryExtract(receivedMessage.ApplicationProperties);
+            activity = WorkflowTelemetry.StartStepActivity(
+                WorkflowTelemetry.ActivityNames.Consume,
+                dispatchMessage.ProductionId,
+                dispatchMessage.WorkflowExecutionId,
+                dispatchMessage.WorkflowStepId,
+                dispatchMessage.StepKey,
+                dispatchMessage.AttemptNumber,
+                ActivityKind.Consumer,
+                parentContext);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var executor = scope.ServiceProvider.GetRequiredService<IWorkflowStepExecutor>();
@@ -86,13 +103,19 @@ public sealed class ServiceBusWorkflowStepDispatchProcessor : IHostedService, IA
         }
         catch (WorkflowStepDispatchException ex) when (ex.IsPermanent)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "dead-lettered");
             _logger.LogError(ex, "Workflow step dispatch message {MessageId} failed permanently and was dead-lettered.", receivedMessage.MessageId);
             await args.DeadLetterMessageAsync(receivedMessage, "permanent-failure", ex.Message, args.CancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "abandoned-for-redelivery");
             _logger.LogWarning(ex, "Workflow step dispatch message {MessageId} failed and was abandoned for redelivery.", receivedMessage.MessageId);
             await args.AbandonMessageAsync(receivedMessage, cancellationToken: args.CancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            activity?.Dispose();
         }
     }
 

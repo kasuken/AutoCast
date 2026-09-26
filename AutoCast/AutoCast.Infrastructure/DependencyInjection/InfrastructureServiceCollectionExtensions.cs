@@ -2,6 +2,7 @@ using AutoCast.Application.Abstractions;
 using AutoCast.Application.Channels;
 using AutoCast.Application.Planning;
 using AutoCast.Application.Providers;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.HealthChecks;
 using AutoCast.Infrastructure.Persistence;
@@ -65,6 +66,13 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddSingleton<ILLMProvider, UnconfiguredLlmProvider>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
+
+        // Forward-looking groundwork (TASK-OBS-02): registered so a future named/typed HttpClient
+        // for RunPod/YouTube/Blob Storage (added by later content/media epics) can opt in with
+        // .AddHttpMessageHandler<WorkflowCorrelationHttpMessageHandler>() and inherit correlation
+        // propagation without any further wiring. No such client exists yet, so nothing consumes it
+        // in this codebase beyond its own unit tests.
+        services.TryAddTransient<WorkflowCorrelationHttpMessageHandler>();
 
         services.AddSingleton<IValidateOptions<KeyVaultOptions>>(new KeyVaultOptionsValidator());
         services.AddOptions<KeyVaultOptions>()

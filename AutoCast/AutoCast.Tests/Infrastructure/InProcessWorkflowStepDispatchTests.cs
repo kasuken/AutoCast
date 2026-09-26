@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using AutoCast.Application.Workflow;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Infrastructure.Workflow;
+using AutoCast.Tests.Application;
 using AutoCast.Tests.Support.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -124,6 +128,51 @@ public sealed class InProcessWorkflowStepDispatchTests
         var invocation = Assert.Single(secondExecutor.Invocations);
         Assert.Equal(pendingMessage.IdempotencyKey, invocation.IdempotencyKey);
         Assert.Empty(queue.DeadLetteredMessages);
+    }
+
+    [Fact]
+    public async Task Dispatching_under_an_ambient_activity_lets_the_processor_resume_the_same_trace()
+    {
+        using var listener = WorkflowTelemetryTests.ListenToWorkflowActivitySource();
+        var startedActivities = new ConcurrentQueue<Activity>();
+        listener.ActivityStarted = startedActivities.Enqueue;
+
+        var queue = new InProcessWorkflowStepDispatchQueue();
+        var dispatcher = new InProcessWorkflowStepDispatcher(queue, NullLogger<InProcessWorkflowStepDispatcher>.Instance);
+        var executor = new FakeWorkflowStepExecutor();
+        using var processor = new InProcessWorkflowStepDispatchProcessor(
+            queue, CreateScopeFactory(executor), NullLogger<InProcessWorkflowStepDispatchProcessor>.Instance);
+
+        // The Dispatch activity started inside InProcessWorkflowStepDispatcher.DispatchAsync is a
+        // child of this ambient activity (simulating the approval-gate/retry caller's own activity),
+        // and its trace context is what the queue captures and the processor later resumes.
+        using var callerActivity = WorkflowTelemetry.ActivitySource.StartActivity("test.caller");
+
+        var message = CreateMessage(attemptNumber: 1);
+        await dispatcher.DispatchAsync(message, CancellationToken.None);
+
+        await processor.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => executor.Invocations.Count >= 1);
+        await processor.StopAsync(CancellationToken.None);
+
+        // Filtered by this class's own (Guid.NewGuid()-unique) ProductionId, not just OperationName:
+        // this test assembly runs multiple test collections in parallel, several of which start
+        // activities of the same name against the same process-wide ActivitySource.
+        var dispatchActivity = Assert.Single(
+            startedActivities,
+            activity => activity.OperationName == WorkflowTelemetry.ActivityNames.Dispatch &&
+                        Equals(activity.GetTagItem(WorkflowTelemetry.Tags.ProductionId), ProductionId));
+        var consumeActivity = Assert.Single(
+            startedActivities,
+            activity => activity.OperationName == WorkflowTelemetry.ActivityNames.Consume &&
+                        Equals(activity.GetTagItem(WorkflowTelemetry.Tags.ProductionId), ProductionId));
+
+        Assert.Equal(dispatchActivity.TraceId, consumeActivity.TraceId);
+        Assert.Equal(dispatchActivity.SpanId, consumeActivity.ParentSpanId);
+        if (callerActivity is not null)
+        {
+            Assert.Equal(callerActivity.TraceId, dispatchActivity.TraceId);
+        }
     }
 
     private static WorkflowStepDispatchMessage CreateMessage(int attemptNumber, string stepKey = "generate-script") =>

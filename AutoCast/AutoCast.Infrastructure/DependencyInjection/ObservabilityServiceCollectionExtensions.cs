@@ -1,4 +1,5 @@
 using System.Reflection;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Infrastructure.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +81,10 @@ public static class ObservabilityServiceCollectionExtensions
             {
                 tracing
                     .AddSource(serviceName)
+                    // Workflow-step correlation activities (TASK-OBS-02): dispatch, transport
+                    // hand-off, Hangfire-driven retry, and stage-effect execution all emit under
+                    // this shared source so a single trace can follow one attempt end-to-end.
+                    .AddSource(WorkflowTelemetry.ActivitySourceName)
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation();
 
@@ -104,6 +109,8 @@ public static class ObservabilityServiceCollectionExtensions
             {
                 metrics
                     .AddMeter(serviceName)
+                    // Workflow-step stage-effect and outbound-provider-call latency (TASK-OBS-02).
+                    .AddMeter(WorkflowTelemetry.MeterName)
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using AutoCast.Application.Abstractions;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Domain.Common;
 using AutoCast.Domain.Enums;
 using AutoCast.Domain.Productions;
@@ -108,6 +110,23 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         var execution = ResolveExecution(production, message);
         var step = ResolveStep(execution, message);
 
+        // A single activity spans the idempotency guard, the stage effect, outcome persistence, and
+        // retry scheduling below, so one trace follows this attempt from dispatch through execution
+        // (TASK-OBS-02). When the dispatch transport propagated a parent trace context (Service Bus
+        // application properties, or the in-process delivery's captured context), this activity is
+        // already a child of it because the transport processor started its own bridging activity
+        // before calling into this method; ActivitySource.StartActivity below picks that up as the
+        // ambient parent automatically.
+        using var activity = WorkflowTelemetry.StartStepActivity(
+            WorkflowTelemetry.ActivityNames.Execute,
+            production.Id,
+            execution.Id,
+            step.Id,
+            step.Key,
+            step.AttemptNumber);
+        using var logScope = WorkflowLogScope.BeginStepScope(
+            _logger, production.Id, execution.Id, step.Id, step.Key, step.AttemptNumber);
+
         var currentAttemptKey = WorkflowStepDispatchMessage.ComputeIdempotencyKey(
             production.Id,
             execution.Id,
@@ -116,6 +135,7 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
 
         if (!string.Equals(currentAttemptKey, message.IdempotencyKey, StringComparison.Ordinal))
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "stale-attempt");
             _logger.LogInformation(
                 "Ignoring dispatch message for step {StepKey}: its idempotency key no longer matches the current attempt {AttemptNumber}.",
                 message.StepKey,
@@ -125,6 +145,7 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
 
         if (step.Status != WorkflowStepStatus.Running)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "already-terminal");
             _logger.LogInformation(
                 "Ignoring dispatch message for step {StepKey} attempt {AttemptNumber}: it is already in terminal status {Status}.",
                 step.Key,
@@ -135,6 +156,7 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
 
         var effectCancellationToken = _cancellationRegistry.Register(execution.Id, cancellationToken);
         ProviderOutcome<WorkflowStageEffectResult> outcome;
+        var stageEffectStopwatch = Stopwatch.StartNew();
         try
         {
             outcome = await _stageEffect.RunAsync(message, effectCancellationToken).ConfigureAwait(false);
@@ -144,6 +166,7 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
             // Cancelled specifically via a concurrent IWorkflowCancellationService request, not the
             // ambient dispatch token. WorkflowCancellationService already persisted the execution and
             // step as cancelled before signalling, so there is nothing further to persist here.
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "cancelled");
             _logger.LogInformation(
                 "Stage effect for step {StepKey} attempt {AttemptNumber} observed a workflow cancellation request and stopped.",
                 step.Key,
@@ -152,7 +175,18 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         }
         finally
         {
+            stageEffectStopwatch.Stop();
             _cancellationRegistry.Unregister(execution.Id);
+
+            var stageEffectElapsedMs = stageEffectStopwatch.Elapsed.TotalMilliseconds;
+            WorkflowTelemetry.StageEffectDuration.Record(
+                stageEffectElapsedMs, new KeyValuePair<string, object?>(WorkflowTelemetry.Tags.WorkflowStepKey, step.Key));
+            activity?.SetTag("autocast.workflow.stage_effect.duration_ms", stageEffectElapsedMs);
+            _logger.LogDebug(
+                "Stage effect for step {StepKey} attempt {AttemptNumber} took {ElapsedMs} ms.",
+                step.Key,
+                step.AttemptNumber,
+                stageEffectElapsedMs);
         }
 
         var completedAtUtc = _timeProvider.GetUtcNow();
@@ -160,12 +194,16 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         WorkflowRetryDecision? retryDecision = null;
         if (outcome.IsSuccess)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "succeeded");
             production.CompleteWorkflowStep(execution.Id, step.Id, outcome.Value!.OutputAssetId, completedAtUtc);
         }
         else
         {
             var failure = outcome.Failure!;
             retryDecision = _retryPolicy.Evaluate(failure, step.AttemptNumber);
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "failed");
+            activity?.SetTag("autocast.workflow_step.should_retry", retryDecision.ShouldRetry);
+            activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
             production.FailWorkflowStep(execution.Id, step.Id, failure.Message, retryDecision.ShouldRetry, completedAtUtc);
         }
 
@@ -175,6 +213,7 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         }
         catch (ConcurrencyConflictException ex)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "lost-concurrency-race");
             _logger.LogInformation(
                 ex,
                 "Lost the race to persist the outcome of step {StepKey} attempt {AttemptNumber}; another worker already progressed it.",
