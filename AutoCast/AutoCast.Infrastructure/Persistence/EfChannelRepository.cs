@@ -51,6 +51,25 @@ public sealed class EfChannelRepository(AutoCastDbContext dbContext) : IChannelR
     }
 
     /// <inheritdoc />
+    public async Task<Channel?> FindAnyAsync(CancellationToken cancellationToken)
+    {
+        var channel = await _dbContext.Channels
+            .Include(entity => entity.Profile)
+            .Include(entity => entity.Strategy)
+            .Include(entity => entity.Calendar)
+            .OrderBy(entity => entity.Id)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (channel is not null)
+        {
+            await LoadChannelGraphAsync(channel, cancellationToken).ConfigureAwait(false);
+        }
+
+        return channel;
+    }
+
+    /// <inheritdoc />
     public Task<Channel?> ReloadAsync(Guid channelId, CancellationToken cancellationToken)
     {
         // Clearing the change tracker detaches every previously tracked entity in this

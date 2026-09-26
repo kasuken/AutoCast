@@ -3,6 +3,7 @@ using AutoCast.Application.Channels;
 using AutoCast.Application.Planning;
 using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
+using AutoCast.Infrastructure.HealthChecks;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
 using AutoCast.Providers.Llm;
@@ -46,8 +47,11 @@ public static class InfrastructureServiceCollectionExtensions
                 postgres => postgres.MigrationsAssembly(typeof(AutoCastDbContext).Assembly.GetName().Name));
         });
 
+        // Bounded by DatabaseHealthCheck.Timeout (TASK-OBS-04) rather than the built-in
+        // AddDbContextCheck, so a hung database can never hang /health/ready, and its result never
+        // surfaces the connection string or a raw exception message.
         services.AddHealthChecks()
-            .AddDbContextCheck<AutoCastDbContext>("postgres", tags: ["ready"]);
+            .AddCheck<DatabaseHealthCheck>("postgres", tags: ["ready"]);
 
         services.AddScoped<IChannelRepository, EfChannelRepository>();
         services.AddScoped<IWorkflowExecutionRepository, EfWorkflowExecutionRepository>();

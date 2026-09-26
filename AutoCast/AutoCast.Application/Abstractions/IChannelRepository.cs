@@ -27,6 +27,19 @@ public interface IChannelRepository
     Task<Channel?> FindByOwnerAsync(string ownerUserId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Finds any single existing channel, without regard to ownership. Intended for
+    /// infrastructure concerns that run without an authenticated actor context — such as the
+    /// readiness health check (TASK-OBS-04) — under the MVP single-channel-per-installation scope
+    /// (AGENTS.md). An application-facing use case that acts on behalf of a specific user must
+    /// still use <see cref="FindAsync"/> or <see cref="FindByOwnerAsync"/>, which enforce
+    /// ownership; this method performs no such check and must never be used to answer a request
+    /// made on behalf of a user.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Any existing <see cref="Channel"/>, or <see langword="null"/> when none exists.</returns>
+    Task<Channel?> FindAnyAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Re-loads a channel from the database, discarding any state this repository's persistence
     /// context previously tracked for it. Intended for retrying an operation after a
     /// <see cref="ConcurrencyConflictException"/>: a plain <see cref="FindAsync"/> on the same
