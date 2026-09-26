@@ -1,4 +1,5 @@
 using AutoCast.Application.Abstractions;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Domain.Common;
 using AutoCast.Domain.Enums;
 using AutoCast.Domain.Productions;
@@ -125,6 +126,10 @@ public sealed class WorkflowStepRetryCommand : IWorkflowStepRetryCommand
             retryStep.InputAssetId,
             timestamp);
         await _dispatcher.DispatchAsync(message, cancellationToken).ConfigureAwait(false);
+
+        // A user-initiated retry (as opposed to WorkflowRetryProcessor's Hangfire-scheduled retries)
+        // still counts toward the same per-stage retry rate (TASK-OBS-03).
+        WorkflowTelemetry.RecordRetryAttempt(retryStep.Key, WorkflowTelemetry.RetryOutcomes.Redispatched);
 
         _logger.LogInformation(
             "Retried workflow step {StepKey} (attempt {AttemptNumber}) for production {ProductionId} at the " +

@@ -1,6 +1,7 @@
 using System.Reflection;
 using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Infrastructure.Configuration;
+using AutoCast.Providers.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -109,8 +110,13 @@ public static class ObservabilityServiceCollectionExtensions
             {
                 metrics
                     .AddMeter(serviceName)
-                    // Workflow-step stage-effect and outbound-provider-call latency (TASK-OBS-02).
+                    // Workflow-step stage-effect, queue-delay, duration, and retry/failure-rate
+                    // metrics (TASK-OBS-02, TASK-OBS-03).
                     .AddMeter(WorkflowTelemetry.MeterName)
+                    // Outbound provider-call latency, recorded at the ProviderCallExecutor seam so
+                    // any concrete provider adapter is measured without further registration
+                    // (TASK-OBS-03).
+                    .AddMeter(ProviderTelemetry.MeterName)
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();

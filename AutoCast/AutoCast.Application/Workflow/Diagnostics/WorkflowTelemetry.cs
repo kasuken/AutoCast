@@ -45,6 +45,45 @@ public static class WorkflowTelemetry
         unit: "ms",
         description: "Duration of an outbound HTTP call to an external provider (e.g. RunPod, YouTube, Blob Storage).");
 
+    /// <summary>
+    /// The duration, in milliseconds, of a full workflow-step attempt: from the moment execution
+    /// actually starts (after the idempotency guard passes) through its persisted terminal outcome
+    /// (TASK-OBS-03; see GitHub issue #139). Distinct from <see cref="StageEffectDuration"/>, which
+    /// only covers the inner provider call.
+    /// </summary>
+    public static readonly Histogram<double> StepDuration = Meter.CreateHistogram<double>(
+        "autocast.workflow.step.duration",
+        unit: "ms",
+        description: "Duration of a full workflow-step attempt, from execution start to its persisted terminal outcome.");
+
+    /// <summary>
+    /// The delay, in milliseconds, between a workflow-step attempt being dispatched
+    /// (<see cref="WorkflowStepDispatchMessage.DispatchedAtUtc"/>) and its execution actually
+    /// starting - i.e. how long the attempt waited in the dispatch transport (TASK-OBS-03).
+    /// </summary>
+    public static readonly Histogram<double> QueueDelay = Meter.CreateHistogram<double>(
+        "autocast.workflow.step.queue_delay",
+        unit: "ms",
+        description: "Delay between a workflow-step attempt being dispatched and its execution starting.");
+
+    /// <summary>
+    /// Counts workflow-step attempts, tagged by stage (<see cref="Tags.WorkflowStepKey"/>) and
+    /// terminal outcome (<see cref="Outcomes"/>) - the basis for a per-stage failure rate
+    /// (TASK-OBS-03).
+    /// </summary>
+    public static readonly Counter<long> StepAttempts = Meter.CreateCounter<long>(
+        "autocast.workflow.step.attempts",
+        description: "Count of workflow-step attempts, tagged by stage and terminal outcome.");
+
+    /// <summary>
+    /// Counts workflow-step retry attempts - both Hangfire-scheduled (<see cref="WorkflowRetryProcessor"/>)
+    /// and user-initiated (<see cref="WorkflowStepRetryCommand"/>) - tagged by stage and outcome
+    /// (<see cref="RetryOutcomes"/>) (TASK-OBS-03).
+    /// </summary>
+    public static readonly Counter<long> RetryAttempts = Meter.CreateCounter<long>(
+        "autocast.workflow.step.retry_attempts",
+        description: "Count of workflow-step retry attempts, tagged by stage and outcome.");
+
     /// <summary>Well-known, secret-free tag names applied to workflow-step activities and log scopes.</summary>
     public static class Tags
     {
@@ -67,6 +106,46 @@ public static class WorkflowTelemetry
         public const string Outcome = "autocast.workflow_step.outcome";
     }
 
+    /// <summary>
+    /// The bounded set of terminal outcomes recorded on <see cref="StepDuration"/> and
+    /// <see cref="StepAttempts"/> (TASK-OBS-03). Deliberately a small fixed enum of tag values - never
+    /// a raw identifier or free-form string - so the metric's cardinality stays bounded.
+    /// </summary>
+    public static class Outcomes
+    {
+        /// <summary>The step attempt completed successfully.</summary>
+        public const string Succeeded = "succeeded";
+
+        /// <summary>The step attempt failed (whether or not it will be retried).</summary>
+        public const string Failed = "failed";
+
+        /// <summary>The step attempt was interrupted by a workflow cancellation request.</summary>
+        public const string Cancelled = "cancelled";
+    }
+
+    /// <summary>
+    /// The bounded set of outcomes recorded on <see cref="RetryAttempts"/> (TASK-OBS-03), matching the
+    /// outcomes already tagged on the <see cref="ActivityNames.Retry"/> activity in
+    /// <see cref="WorkflowRetryProcessor"/>.
+    /// </summary>
+    public static class RetryOutcomes
+    {
+        /// <summary>The retried attempt was persisted and successfully redispatched for execution.</summary>
+        public const string Redispatched = "redispatched";
+
+        /// <summary>The step was not the production's current failed, retryable step.</summary>
+        public const string NotRetryable = "not-retryable";
+
+        /// <summary>The owning workflow execution was already cancelled.</summary>
+        public const string ExecutionCancelled = "execution-cancelled";
+
+        /// <summary>The owning production no longer exists.</summary>
+        public const string ProductionNotFound = "production-not-found";
+
+        /// <summary>A concurrent writer already progressed the production before this retry could persist.</summary>
+        public const string LostConcurrencyRace = "lost-concurrency-race";
+    }
+
     /// <summary>Well-known activity (span) names for the workflow-step correlation lifecycle.</summary>
     public static class ActivityNames
     {
@@ -82,6 +161,49 @@ public static class WorkflowTelemetry
         /// <summary>The Hangfire-invoked processing of a scheduled retry (<see cref="IWorkflowRetryProcessor"/>).</summary>
         public const string Retry = "autocast.workflow.step.retry";
     }
+
+    /// <summary>
+    /// Records a workflow-step attempt's terminal outcome on both <see cref="StepDuration"/> and
+    /// <see cref="StepAttempts"/> (TASK-OBS-03), tagged only by the bounded stage key and
+    /// <paramref name="outcome"/> (one of <see cref="Outcomes"/>) - never a raw identifier.
+    /// </summary>
+    /// <param name="stepKey">The stable stage key (e.g. <c>"generate-script"</c>).</param>
+    /// <param name="outcome">The terminal outcome; one of <see cref="Outcomes"/>.</param>
+    /// <param name="elapsedMilliseconds">The elapsed duration of the step attempt, in milliseconds.</param>
+    public static void RecordStepOutcome(string stepKey, string outcome, double elapsedMilliseconds)
+    {
+        var tags = new KeyValuePair<string, object?>[]
+        {
+            new(Tags.WorkflowStepKey, stepKey),
+            new(Tags.Outcome, outcome)
+        };
+
+        StepDuration.Record(elapsedMilliseconds, tags);
+        StepAttempts.Add(1, tags);
+    }
+
+    /// <summary>
+    /// Records the delay between a step attempt being dispatched and its execution starting on
+    /// <see cref="QueueDelay"/> (TASK-OBS-03), tagged only by the bounded stage key.
+    /// </summary>
+    /// <param name="stepKey">The stable stage key (e.g. <c>"generate-script"</c>).</param>
+    /// <param name="elapsedMilliseconds">The queue delay, in milliseconds; negative values are clamped to zero.</param>
+    public static void RecordQueueDelay(string stepKey, double elapsedMilliseconds) =>
+        QueueDelay.Record(
+            Math.Max(0, elapsedMilliseconds),
+            new KeyValuePair<string, object?>(Tags.WorkflowStepKey, stepKey));
+
+    /// <summary>
+    /// Records a retry attempt's outcome on <see cref="RetryAttempts"/> (TASK-OBS-03), tagged only by
+    /// the bounded stage key and <paramref name="outcome"/> (one of <see cref="RetryOutcomes"/>).
+    /// </summary>
+    /// <param name="stepKey">The stable stage key (e.g. <c>"generate-script"</c>) of the step being retried.</param>
+    /// <param name="outcome">The retry outcome; one of <see cref="RetryOutcomes"/>.</param>
+    public static void RecordRetryAttempt(string stepKey, string outcome) =>
+        RetryAttempts.Add(
+            1,
+            new KeyValuePair<string, object?>(Tags.WorkflowStepKey, stepKey),
+            new KeyValuePair<string, object?>(Tags.Outcome, outcome));
 
     /// <summary>
     /// Starts (and tags) an <see cref="Activity"/> representing one stage of a workflow-step

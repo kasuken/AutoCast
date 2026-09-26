@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AutoCast.Domain.Artifacts;
 
 namespace AutoCast.Providers.Common;
@@ -40,15 +41,26 @@ public static class ProviderCallExecutor
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(options.Timeout);
 
+        // Measures every call through this shared seam (TASK-OBS-03), so latency is recorded for
+        // whichever concrete provider adapter is plugged in later without further instrument
+        // registration work - see ProviderTelemetry for the shared Meter this feeds.
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             var value = await operation(timeoutCts.Token).ConfigureAwait(false);
+            ProviderTelemetry.RecordCall(
+                providerName, ProviderTelemetry.Outcomes.Succeeded, null, stopwatch.Elapsed.TotalMilliseconds);
             return ProviderOutcome<TValue>.Success(value);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // The linked token was cancelled but the caller did not request it, so the internal
             // timeout must have fired.
+            ProviderTelemetry.RecordCall(
+                providerName,
+                ProviderTelemetry.Outcomes.Failed,
+                ProviderFailureCategory.Transient,
+                stopwatch.Elapsed.TotalMilliseconds);
             return ProviderOutcome<TValue>.Failed(ProviderFailure.Create(
                 ProviderFailureCategory.Transient,
                 providerName,
@@ -59,6 +71,11 @@ public static class ProviderCallExecutor
         }
         catch (ArtifactContractException exception)
         {
+            ProviderTelemetry.RecordCall(
+                providerName,
+                ProviderTelemetry.Outcomes.Failed,
+                ProviderFailureCategory.Validation,
+                stopwatch.Elapsed.TotalMilliseconds);
             return ProviderOutcome<TValue>.Failed(ProviderFailure.Create(
                 ProviderFailureCategory.Validation,
                 providerName,

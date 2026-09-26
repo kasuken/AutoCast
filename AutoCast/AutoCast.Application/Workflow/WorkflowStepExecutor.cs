@@ -154,6 +154,14 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
             return;
         }
 
+        // Execution is genuinely starting now (the idempotency guards above passed), so this is the
+        // right moment to measure how long the attempt waited in the dispatch transport (TASK-OBS-03)
+        // and to start timing the full step attempt below - as opposed to timing a stale or
+        // already-handled redelivery, which was never really "executed".
+        WorkflowTelemetry.RecordQueueDelay(
+            step.Key, (_timeProvider.GetUtcNow() - message.DispatchedAtUtc).TotalMilliseconds);
+        var stepStopwatch = Stopwatch.StartNew();
+
         var effectCancellationToken = _cancellationRegistry.Register(execution.Id, cancellationToken);
         ProviderOutcome<WorkflowStageEffectResult> outcome;
         var stageEffectStopwatch = Stopwatch.StartNew();
@@ -166,7 +174,9 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
             // Cancelled specifically via a concurrent IWorkflowCancellationService request, not the
             // ambient dispatch token. WorkflowCancellationService already persisted the execution and
             // step as cancelled before signalling, so there is nothing further to persist here.
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "cancelled");
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.Cancelled);
+            WorkflowTelemetry.RecordStepOutcome(
+                step.Key, WorkflowTelemetry.Outcomes.Cancelled, stepStopwatch.Elapsed.TotalMilliseconds);
             _logger.LogInformation(
                 "Stage effect for step {StepKey} attempt {AttemptNumber} observed a workflow cancellation request and stopped.",
                 step.Key,
@@ -192,16 +202,18 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         var completedAtUtc = _timeProvider.GetUtcNow();
 
         WorkflowRetryDecision? retryDecision = null;
+        var stepOutcomeTag = WorkflowTelemetry.Outcomes.Succeeded;
         if (outcome.IsSuccess)
         {
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "succeeded");
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.Succeeded);
             production.CompleteWorkflowStep(execution.Id, step.Id, outcome.Value!.OutputAssetId, completedAtUtc);
         }
         else
         {
             var failure = outcome.Failure!;
             retryDecision = _retryPolicy.Evaluate(failure, step.AttemptNumber);
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "failed");
+            stepOutcomeTag = WorkflowTelemetry.Outcomes.Failed;
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.Failed);
             activity?.SetTag("autocast.workflow_step.should_retry", retryDecision.ShouldRetry);
             activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
             production.FailWorkflowStep(execution.Id, step.Id, failure.Message, retryDecision.ShouldRetry, completedAtUtc);
@@ -213,6 +225,9 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         }
         catch (ConcurrencyConflictException ex)
         {
+            // Not recorded on StepDuration/StepAttempts: this attempt's outcome was never actually
+            // persisted, so it is not a genuine terminal outcome from a metrics standpoint - the
+            // worker that won the race records the outcome that actually stuck.
             activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "lost-concurrency-race");
             _logger.LogInformation(
                 ex,
@@ -221,6 +236,8 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
                 step.AttemptNumber);
             return;
         }
+
+        WorkflowTelemetry.RecordStepOutcome(step.Key, stepOutcomeTag, stepStopwatch.Elapsed.TotalMilliseconds);
 
         if (retryDecision is { ShouldRetry: true } decision)
         {

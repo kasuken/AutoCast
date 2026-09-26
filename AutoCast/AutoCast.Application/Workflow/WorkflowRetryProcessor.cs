@@ -76,7 +76,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
             .ConfigureAwait(false);
         if (production is null)
         {
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "production-not-found");
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.ProductionNotFound);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.ProductionNotFound);
             _logger.LogWarning(
                 "Ignoring scheduled retry for step {StepKey}: production {ProductionId} no longer exists.",
                 request.StepKey,
@@ -95,7 +96,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
             var execution = production.GetWorkflow(request.WorkflowExecutionId);
             if (execution.Status == WorkflowExecutionStatus.Cancelled)
             {
-                activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "execution-cancelled");
+                activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.ExecutionCancelled);
+                WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.ExecutionCancelled);
                 _logger.LogInformation(
                     "Refusing to schedule a retry for step {StepKey}: workflow execution {WorkflowExecutionId} was cancelled.",
                     request.StepKey,
@@ -108,7 +110,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
         }
         catch (DomainRuleViolationException ex)
         {
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "not-retryable");
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.NotRetryable);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.NotRetryable);
             _logger.LogInformation(
                 ex,
                 "Ignoring scheduled retry for step {StepKey} on production {ProductionId}: {Reason}",
@@ -136,7 +139,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
         }
         catch (ConcurrencyConflictException ex)
         {
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "lost-concurrency-race");
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.LostConcurrencyRace);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.LostConcurrencyRace);
             _logger.LogInformation(
                 ex,
                 "Lost the race to persist the retry attempt for step {StepKey} on production {ProductionId}; another worker already progressed it.",
@@ -145,7 +149,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
             return;
         }
 
-        activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "redispatched");
+        activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.Redispatched);
+        WorkflowTelemetry.RecordRetryAttempt(retryStep.Key, WorkflowTelemetry.RetryOutcomes.Redispatched);
         await _dispatcher.DispatchAsync(message, CancellationToken.None).ConfigureAwait(false);
     }
 }
