@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 using AutoCast.Application.Workflow;
+using AutoCast.Application.Workflow.Diagnostics;
 
 namespace AutoCast.Infrastructure.Workflow;
 
@@ -9,7 +11,15 @@ namespace AutoCast.Infrastructure.Workflow;
 /// <see cref="InProcessWorkflowStepDispatchQueue"/>, tracking how many times it has been
 /// delivered so the queue can dead-letter it once the bound is exceeded.
 /// </summary>
-internal sealed record InProcessWorkflowStepDelivery(WorkflowStepDispatchMessage Message, int DeliveryCount);
+/// <remarks>
+/// <c>TraceParent</c> and <c>TraceState</c> (TASK-OBS-02) capture the W3C
+/// trace context of whichever activity was current when the message was enqueued (the dispatcher's
+/// own <c>Dispatch</c> activity), so <see cref="InProcessWorkflowStepDispatchProcessor"/> can resume
+/// the same trace on the consuming side instead of starting an unrelated one. They carry only an
+/// opaque trace/span identifier - never a secret or payload.
+/// </remarks>
+internal sealed record InProcessWorkflowStepDelivery(
+    WorkflowStepDispatchMessage Message, int DeliveryCount, string? TraceParent = null, string? TraceState = null);
 
 /// <summary>
 /// An in-process, in-memory approximation of an Azure Service Bus queue, used as the safe local
@@ -78,7 +88,9 @@ public sealed class InProcessWorkflowStepDispatchQueue
             return false;
         }
 
-        return _channel.Writer.TryWrite(new InProcessWorkflowStepDelivery(message, DeliveryCount: 1));
+        var (traceParent, traceState) = WorkflowTraceContext.Capture(Activity.Current);
+        return _channel.Writer.TryWrite(
+            new InProcessWorkflowStepDelivery(message, DeliveryCount: 1, traceParent, traceState));
     }
 
     /// <summary>

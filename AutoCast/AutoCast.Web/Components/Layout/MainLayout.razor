@@ -87,11 +87,18 @@
                        Color="Color.Primary"
                        Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.Add"
-                       Class="rounded-lg px-3 font-weight-bold"
+                       Class="rounded-lg px-3 font-weight-bold d-none d-md-inline-flex"
                        aria-label="Start a new production"
                        OnClick="@OpenNewProductionModalAsync">
                 New Production
             </MudButton>
+            <MudIconButton Icon="@Icons.Material.Filled.Add"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           Class="d-inline-flex d-md-none mr-1"
+                           aria-label="Start a new production"
+                           OnClick="@OpenNewProductionModalAsync" />
         }
 
         <AuthorizeView>
@@ -121,7 +128,13 @@
     </MudAppBar>
 
     <!-- Navigation Drawer -->
-    <MudDrawer @bind-Open="@_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Class="glass-panel border-0 border-r" Style="border-right: 1px solid var(--autocast-border) !important; background: rgba(10, 14, 23, 0.95) !important; width: 240px;">
+    <MudDrawer @bind-Open="@_drawerOpen"
+               Variant="@DrawerVariant.Responsive"
+               Breakpoint="@Breakpoint.Md"
+               ClipMode="DrawerClipMode.Always"
+               Elevation="0"
+               Class="glass-panel border-0 border-r"
+               Style="border-right: 1px solid var(--autocast-border) !important; background: rgba(10, 14, 23, 0.95) !important; width: 240px;">
         <MudDrawerHeader Class="px-4 py-3">
             <div class="d-flex align-center justify-space-between w-100">
                 <MudText Typo="Typo.overline" Style="letter-spacing: 0.12em; color: var(--autocast-cyan); font-weight: 700;">COMMAND DECK</MudText>

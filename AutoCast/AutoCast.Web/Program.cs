@@ -3,6 +3,7 @@ using AutoCast.Infrastructure.Identity;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Web.Components;
 using AutoCast.Web.Hangfire;
+using AutoCast.Web.HealthChecks;
 using AutoCast.Web.Services;
 using Hangfire;
 using Microsoft.AspNetCore.Authorization;
@@ -18,9 +19,11 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddMudServices();
 builder.Services.AddScoped<IProductionService, ProductionService>();
+builder.Services.AddAutoCastObservability(builder.Configuration, "AutoCast.Web");
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
+builder.Services.AddAutoCastHealthChecks();
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
     {
         options.User.RequireUniqueEmail = true;
@@ -73,9 +76,15 @@ app.UseAuthorization();
 
 app.UseAntiforgery();
 
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = healthCheck => healthCheck.Tags.Contains(HealthChecksServiceCollectionExtensions.LiveTag),
+    ResponseWriter = JsonHealthCheckResponseWriter.WriteAsync
+}).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
-    Predicate = healthCheck => healthCheck.Tags.Contains("ready")
+    Predicate = healthCheck => healthCheck.Tags.Contains(HealthChecksServiceCollectionExtensions.ReadyTag),
+    ResponseWriter = JsonHealthCheckResponseWriter.WriteAsync
 }).AllowAnonymous();
 app.MapHangfireDashboard("/hangfire", new DashboardOptions
 {

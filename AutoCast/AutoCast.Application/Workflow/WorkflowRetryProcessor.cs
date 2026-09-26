@@ -1,4 +1,5 @@
 using AutoCast.Application.Abstractions;
+using AutoCast.Application.Workflow.Diagnostics;
 using AutoCast.Domain.Common;
 using AutoCast.Domain.Enums;
 using AutoCast.Domain.Productions;
@@ -56,11 +57,27 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // This method is Hangfire's own job-execution entry point (invoked via
+        // IBackgroundJobClient.Schedule<IWorkflowRetryProcessor>(p => p.ProcessRetryAsync(request))
+        // in HangfireWorkflowRetryScheduler), so starting the correlation activity here - rather
+        // than only around the enqueue call - is what makes it actually span the Hangfire-invoked
+        // execution (TASK-OBS-02). WorkflowStepId and AttemptNumber are added once the retried step
+        // is resolved below.
+        using var activity = WorkflowTelemetry.StartStepActivity(
+            WorkflowTelemetry.ActivityNames.Retry,
+            request.ProductionId,
+            request.WorkflowExecutionId,
+            stepKey: request.StepKey);
+        using var logScope = WorkflowLogScope.BeginStepScope(
+            _logger, request.ProductionId, request.WorkflowExecutionId, stepKey: request.StepKey);
+
         var production = await _repository
             .FindByProductionIdAsync(request.ProductionId, CancellationToken.None)
             .ConfigureAwait(false);
         if (production is null)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.ProductionNotFound);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.ProductionNotFound);
             _logger.LogWarning(
                 "Ignoring scheduled retry for step {StepKey}: production {ProductionId} no longer exists.",
                 request.StepKey,
@@ -79,6 +96,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
             var execution = production.GetWorkflow(request.WorkflowExecutionId);
             if (execution.Status == WorkflowExecutionStatus.Cancelled)
             {
+                activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.ExecutionCancelled);
+                WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.ExecutionCancelled);
                 _logger.LogInformation(
                     "Refusing to schedule a retry for step {StepKey}: workflow execution {WorkflowExecutionId} was cancelled.",
                     request.StepKey,
@@ -91,6 +110,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
         }
         catch (DomainRuleViolationException ex)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.NotRetryable);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.NotRetryable);
             _logger.LogInformation(
                 ex,
                 "Ignoring scheduled retry for step {StepKey} on production {ProductionId}: {Reason}",
@@ -99,6 +120,9 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
                 ex.Message);
             return;
         }
+
+        activity?.SetTag(WorkflowTelemetry.Tags.WorkflowStepId, retryStep.Id);
+        activity?.SetTag(WorkflowTelemetry.Tags.AttemptNumber, retryStep.AttemptNumber);
 
         var message = WorkflowStepDispatchMessage.Create(
             production.Id,
@@ -115,6 +139,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
         }
         catch (ConcurrencyConflictException ex)
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.LostConcurrencyRace);
+            WorkflowTelemetry.RecordRetryAttempt(request.StepKey, WorkflowTelemetry.RetryOutcomes.LostConcurrencyRace);
             _logger.LogInformation(
                 ex,
                 "Lost the race to persist the retry attempt for step {StepKey} on production {ProductionId}; another worker already progressed it.",
@@ -123,6 +149,8 @@ public sealed class WorkflowRetryProcessor : IWorkflowRetryProcessor
             return;
         }
 
+        activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.RetryOutcomes.Redispatched);
+        WorkflowTelemetry.RecordRetryAttempt(retryStep.Key, WorkflowTelemetry.RetryOutcomes.Redispatched);
         await _dispatcher.DispatchAsync(message, CancellationToken.None).ConfigureAwait(false);
     }
 }

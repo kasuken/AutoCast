@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using AutoCast.Application.Workflow;
+using AutoCast.Application.Workflow.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace AutoCast.Infrastructure.Workflow;
@@ -36,8 +38,23 @@ public sealed class InProcessWorkflowStepDispatcher : IWorkflowStepDispatcher
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // A Producer-kind activity for the hand-off itself (TASK-OBS-02): its trace context is
+        // captured by the queue at enqueue time (see InProcessWorkflowStepDispatchQueue.TryEnqueue)
+        // and resumed by InProcessWorkflowStepDispatchProcessor on the consuming side, so the same
+        // trace that started here (as a child of whichever ambient activity requested the dispatch)
+        // continues into the eventual execution.
+        using var activity = WorkflowTelemetry.StartStepActivity(
+            WorkflowTelemetry.ActivityNames.Dispatch,
+            message.ProductionId,
+            message.WorkflowExecutionId,
+            message.WorkflowStepId,
+            message.StepKey,
+            message.AttemptNumber,
+            ActivityKind.Producer);
+
         if (!_queue.TryEnqueue(message))
         {
+            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, "duplicate-suppressed");
             _logger.LogDebug(
                 "Duplicate dispatch of workflow step attempt with idempotency key {IdempotencyKey} was suppressed.",
                 message.IdempotencyKey);
