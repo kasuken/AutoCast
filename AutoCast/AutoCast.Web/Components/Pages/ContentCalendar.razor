@@ -1,8 +1,18 @@
 @page "/calendar"
 @attribute [Authorize]
-@inject IProductionService ProductionService
+@using System.Security.Claims
+@using AutoCast.Application.Channels
+@using AutoCast.Application.Planning
+@using AutoCast.Domain.Common
+@using AutoCast.Domain.Enums
+@using TimeZoneConverter
+@inject IChannelService ChannelService
+@inject IContentCalendarService ContentCalendarService
+@inject IContentIdeaService ContentIdeaService
+@inject ITopicGenerationService TopicGenerationService
+@inject IProductionSchedulingService ProductionSchedulingService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @inject ISnackbar Snackbar
-@inject IDialogService DialogService
 
 <PageTitle>AutoCast &bull; Editorial Content Calendar</PageTitle>
 
@@ -10,167 +20,373 @@
     <div>
         <div class="d-flex align-center gap-2 mb-1">
             <span class="badge-pipeline">STRATEGIC CADENCE</span>
-            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">3 VIDEOS PER WEEK</span>
         </div>
         <MudText Typo="Typo.h4" HtmlTag="h1" Style="font-weight: 800; color: #F8FAFC;">
             Content Calendar
         </MudText>
         <MudText Typo="Typo.body2" Style="color: #94A3B8;">
-            Autonomous release schedule aligned to channel audience retention peaks (Tue, Thu, Sat at 18:00 UTC).
+            Editorial calendar slots and the idea review queue for this channel.
         </MudText>
     </div>
 
     <MudButton Variant="Variant.Filled"
                Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.Add"
-               OnClick="@OpenNewProductionModalAsync"
+               StartIcon="@Icons.Material.Filled.AutoAwesome"
+               OnClick="@GenerateTopicAsync"
+               Disabled="@(_channel is null || _isGenerating)"
                Class="rounded-lg font-weight-bold">
-        Schedule Slot
+        Generate Topic
     </MudButton>
 </div>
 
-<!-- Calendar Slots Grid -->
-<MudGrid Spacing="3">
-    @foreach (var slot in _upcomingSlots)
-    {
-        var linkedProd = _productions.FirstOrDefault(p => p.TargetPublishDateUtc.Date == slot.Date.Date);
+@if (_isLoading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-6" />
+}
+else if (_channel is null)
+{
+    <MudCard Elevation="0" Class="glass-panel pa-6 text-center">
+        <MudText Typo="Typo.body1" Style="color: #94A3B8;">
+            Configure your channel first on the <MudLink Href="/channel">Channel &amp; Providers</MudLink> page.
+        </MudText>
+    </MudCard>
+}
+else
+{
+    <MudCard Elevation="0" Class="glass-panel pa-5 mb-5">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+            <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
+                <MudButton Color="@(_viewMode == "Week" ? Color.Primary : Color.Default)" OnClick="@(() => SetViewModeAsync("Week"))">Week</MudButton>
+                <MudButton Color="@(_viewMode == "Month" ? Color.Primary : Color.Default)" OnClick="@(() => SetViewModeAsync("Month"))">Month</MudButton>
+            </MudButtonGroup>
+            <div class="d-flex align-center gap-2">
+                <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="@(() => ShiftPeriodAsync(-1))" aria-label="Previous period" />
+                <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">@PeriodLabel</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="@(() => ShiftPeriodAsync(1))" aria-label="Next period" />
+            </div>
+        </div>
 
-        <MudItem xs="12" md="4">
-            <MudCard Elevation="0" Class="glass-panel pa-4 h-100 d-flex flex-column justify-space-between"
-                     Style="@(linkedProd != null ? "border-color: rgba(0, 180, 250, 0.35) !important;" : "border-style: dashed !important;")">
-                <div>
-                    <!-- Date Header -->
-                    <div class="d-flex align-center justify-space-between mb-3">
+        <div class="d-flex align-center gap-2 mb-4">
+            <MudTextField T="string" Value="@_newSlotDate" ValueChanged="@((string v) => _newSlotDate = v)" Label="New slot date (yyyy-MM-dd)" Variant="Variant.Outlined" />
+            <MudTextField T="string" Value="@_newSlotTime" ValueChanged="@((string v) => _newSlotTime = v)" Label="Time (HH:mm)" Variant="Variant.Outlined" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@AddSlotAsync">Add Slot</MudButton>
+        </div>
+
+        @if (_slots.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Style="color: #94A3B8;">No calendar slots in this period.</MudText>
+        }
+        else
+        {
+            <div class="d-flex flex-column gap-2">
+                @foreach (var slot in _slots)
+                {
+                    var idea = slot.ContentIdeaId is { } ideaId ? _ideas.FirstOrDefault(i => i.Id == ideaId) : null;
+                    var local = TimeZoneInfo.ConvertTime(slot.ScheduledAtUtc, TZConvert.GetTimeZoneInfo(slot.TimeZoneId));
+
+                    <div class="p-3 rounded-lg d-flex align-center justify-space-between" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
                         <div>
-                            <MudText Typo="Typo.h6" Style="font-weight: 700; color: #F8FAFC;">@slot.DayOfWeekName</MudText>
-                            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">@slot.Date.ToString("MMMM dd, yyyy")</span>
+                            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">@local.ToString("ddd, MMM d, yyyy HH:mm")</span>
+                            <MudChip T="string" Size="Size.Small" Class="ml-2" Color="@(slot.Status == CalendarSlotStatus.Planned ? Color.Success : Color.Default)">@slot.Status</MudChip>
+                            @if (idea is not null)
+                            {
+                                <MudText Typo="Typo.body2" Style="color: #F8FAFC; font-weight: 700;">@idea.Topic</MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Style="color: #64748B;">Open slot &mdash; no idea attached yet</MudText>
+                            }
                         </div>
-                        <span class="font-mono text-caption" style="color: #64748B;">18:00 UTC</span>
+                        @if (slot.Status == CalendarSlotStatus.Planned)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelSlotAsync(slot))">Cancel</MudButton>
+                        }
                     </div>
+                }
+            </div>
+        }
+    </MudCard>
 
-                    @if (linkedProd != null)
-                    {
-                        <!-- Slot Filled with Production -->
-                        <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
-                            <div class="d-flex align-center justify-space-between mb-2">
-                                <MudChip T="string" Size="Size.Small" Color="@GetChipColor(linkedProd.CurrentState)" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
-                                    @linkedProd.CurrentState.GetDisplayName()
-                                </MudChip>
-                                <span class="font-mono text-caption" style="color: #94A3B8;">@linkedProd.ProgressPercentage%</span>
-                            </div>
+    <MudCard Elevation="0" Class="glass-panel pa-5">
+        <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;" Class="mb-3">Idea Review Queue</MudText>
 
-                            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC; line-height: 1.3;" Class="mb-1">
-                                @linkedProd.Title
-                            </MudText>
-
-                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
-                                @linkedProd.TopicAngle
-                            </MudText>
-
-                            <MudProgressLinear Color="Color.Primary" Value="@linkedProd.ProgressPercentage" Class="rounded" Style="height: 4px;" />
-                        </div>
-                    }
-                    else
-                    {
-                        <!-- Empty Available Slot -->
-                        <div class="p-5 text-center rounded-lg mb-3" style="background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.1);">
-                            <MudIcon Icon="@Icons.Material.Filled.EventAvailable" Color="Color.Default" Size="Size.Medium" Class="mb-2" />
-                            <MudText Typo="Typo.body2" Style="color: #94A3B8;">Open Publishing Slot</MudText>
-                            <MudText Typo="Typo.caption" Style="color: #64748B; display: block;" Class="mt-1">
-                                Autonomous topic synthesis will auto-fill 48 hours prior.
-                            </MudText>
-                        </div>
-                    }
-                </div>
-
-                <div class="pt-2 border-t d-flex align-center justify-space-between" style="border-color: rgba(255, 255, 255, 0.06) !important;">
-                    @if (linkedProd != null)
-                    {
-                        <span class="font-mono text-caption" style="color: #64748B;">Ready for upload</span>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => InspectProduction(linkedProd))" Class="font-mono text-caption">
-                            Inspect
-                        </MudButton>
-                    }
-                    else
-                    {
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="@OpenNewProductionModalAsync" Class="font-mono text-caption">
-                            Generate Topic
-                        </MudButton>
-                    }
-                </div>
+        @if (_ideas.Count(idea => idea.Status is ContentIdeaStatus.Draft or ContentIdeaStatus.Scheduled) == 0)
+        {
+            <MudCard Elevation="0" Class="pa-6 text-center" Style="background: rgba(255,255,255,0.02);">
+                <MudIcon Icon="@Icons.Material.Filled.Lightbulb" Color="Color.Default" Class="mb-2" />
+                <MudText Typo="Typo.body2" Style="color: #94A3B8;">No ideas awaiting review. Generate a topic to get started.</MudText>
             </MudCard>
-        </MudItem>
-    }
-</MudGrid>
+        }
+        else
+        {
+            @foreach (var idea in _ideas.Where(idea => idea.Status is ContentIdeaStatus.Draft or ContentIdeaStatus.Scheduled))
+            {
+                <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                    @if (_editingIdeaId == idea.Id)
+                    {
+                        <MudTextField @bind-Value="@_editTopic" Label="Topic" Variant="Variant.Outlined" Class="mb-2" />
+                        <MudTextField @bind-Value="@_editAngle" Label="Angle" Variant="Variant.Outlined" Class="mb-2" />
+                        <MudTextField @bind-Value="@_editRationale" Label="Rationale" Variant="Variant.Outlined" Class="mb-2" Lines="2" />
+                        <MudTextField @bind-Value="@_editAudience" Label="Target Audience" Variant="Variant.Outlined" Class="mb-2" />
+                        <MudNumericField @bind-Value="@_editDurationSeconds" Label="Duration (seconds)" Variant="Variant.Outlined" Class="mb-2" Min="1" />
+                        <div class="d-flex gap-2">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SaveEditAsync(idea.Id))">Save</MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="@(() => _editingIdeaId = null)">Cancel</MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex align-center justify-space-between mb-1">
+                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">@idea.Topic</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@(idea.ProvenanceKind == ContentIdeaProvenanceKind.Generated ? Color.Info : Color.Default)">
+                                @(idea.ProvenanceKind == ContentIdeaProvenanceKind.Generated ? $"AI: {idea.ProvenanceProviderName}" : "Manual")
+                            </MudChip>
+                        </div>
+                        <MudText Typo="Typo.body2" Style="color: #94A3B8;" Class="mb-1">@idea.Angle</MudText>
+                        <MudText Typo="Typo.caption" Style="color: #64748B;" Class="mb-2">@idea.Rationale</MudText>
+                        <div class="d-flex flex-wrap gap-2">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => AcceptIdeaAsync(idea.Id))">Accept</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => BeginEdit(idea))">Edit</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" OnClick="@(() => RegenerateIdeaAsync(idea.Id))">Regenerate</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => RejectIdeaAsync(idea.Id))">Reject</MudButton>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </MudCard>
+}
 
 @code {
-    private List<ProductionItem> _productions = [];
+    private string? _currentUserId;
+    private ChannelSnapshot? _channel;
+    private bool _isLoading = true;
+    private bool _isGenerating;
+    private string _viewMode = "Week";
+    private DateOnly _anchorDate = DateOnly.FromDateTime(DateTime.UtcNow);
+    private IReadOnlyList<CalendarSlotSnapshot> _slots = [];
+    private IReadOnlyList<ContentIdeaSnapshot> _ideas = [];
+    private string _newSlotDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+    private string _newSlotTime = "18:00";
+    private Guid? _editingIdeaId;
+    private string _editTopic = "";
+    private string _editAngle = "";
+    private string _editRationale = "";
+    private string _editAudience = "";
+    private int _editDurationSeconds = 300;
 
-    private record CalendarSlot(DateTime Date, string DayOfWeekName);
-    private readonly List<CalendarSlot> _upcomingSlots = [];
+    private string PeriodLabel => _viewMode == "Week"
+        ? $"{StartOfPeriod():MMM d} - {EndOfPeriod().AddDays(-1):MMM d, yyyy}"
+        : _anchorDate.ToString("MMMM yyyy");
 
     protected override async Task OnInitializedAsync()
     {
-        GenerateUpcomingSlots();
-        await LoadDataAsync();
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        await LoadAsync();
     }
 
-    private void GenerateUpcomingSlots()
+    private async Task LoadAsync()
     {
-        var current = DateTime.Today;
-        while (_upcomingSlots.Count < 6)
+        if (_currentUserId is null)
         {
-            if (current.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Saturday)
-            {
-                _upcomingSlots.Add(new CalendarSlot(current, current.DayOfWeek.ToString()));
-            }
-            current = current.AddDays(1);
+            _isLoading = false;
+            return;
+        }
+
+        _isLoading = true;
+        _channel = await ChannelService.GetForOwnerAsync(_currentUserId, CancellationToken.None);
+        if (_channel is not null)
+        {
+            await ReloadSlotsAsync();
+            _ideas = await ContentIdeaService.GetIdeasAsync(_channel.Id, _currentUserId, CancellationToken.None);
+        }
+
+        _isLoading = false;
+    }
+
+    private async Task ReloadSlotsAsync()
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var startUtc = StartOfPeriod().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var endUtc = EndOfPeriod().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        _slots = await ContentCalendarService.GetSlotsAsync(
+            _channel.Id, _currentUserId, startUtc, endUtc, CancellationToken.None);
+    }
+
+    private DateOnly StartOfPeriod()
+    {
+        if (_viewMode == "Month")
+        {
+            return new DateOnly(_anchorDate.Year, _anchorDate.Month, 1);
+        }
+
+        var diff = ((int)_anchorDate.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        return _anchorDate.AddDays(-diff);
+    }
+
+    private DateOnly EndOfPeriod() => _viewMode == "Month"
+        ? StartOfPeriod().AddMonths(1)
+        : StartOfPeriod().AddDays(7);
+
+    private async Task SetViewModeAsync(string mode)
+    {
+        _viewMode = mode;
+        await ReloadSlotsAsync();
+    }
+
+    private async Task ShiftPeriodAsync(int direction)
+    {
+        _anchorDate = _viewMode == "Month" ? _anchorDate.AddMonths(direction) : _anchorDate.AddDays(7 * direction);
+        await ReloadSlotsAsync();
+    }
+
+    private async Task AddSlotAsync()
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        if (!DateOnly.TryParse(_newSlotDate, out var date) || !TimeOnly.TryParse(_newSlotTime, out var time))
+        {
+            Snackbar.Add("Enter a valid date (yyyy-MM-dd) and time (HH:mm).", Severity.Error);
+            return;
+        }
+
+        try
+        {
+            var timeZoneId = TimeZoneId.From(_channel.PublishingTimeZoneId);
+            await ContentCalendarService.ScheduleSlotAsync(
+                _channel.Id, _currentUserId, date, time, timeZoneId, DateTimeOffset.UtcNow, CancellationToken.None);
+            await ReloadSlotsAsync();
+            Snackbar.Add("Calendar slot added.", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add($"Could not add slot: {ex.Message}", Severity.Error);
         }
     }
 
-    private async Task LoadDataAsync()
+    private async Task CancelSlotAsync(CalendarSlotSnapshot slot)
     {
-        _productions = (await ProductionService.GetProductionsAsync()).ToList();
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        await ContentCalendarService.CancelSlotAsync(_channel.Id, _currentUserId, slot.Id, DateTimeOffset.UtcNow, CancellationToken.None);
+        await ReloadSlotsAsync();
     }
 
-    private async Task InspectProduction(ProductionItem prod)
+    private async Task GenerateTopicAsync()
     {
-        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        if (_channel is null || _currentUserId is null)
         {
-            { x => x.Production, prod }
-        };
-        var options = new DialogOptions
+            return;
+        }
+
+        _isGenerating = true;
+        try
         {
-            CloseOnEscapeKey = true,
-            MaxWidth = MaxWidth.Large,
-            FullWidth = true
-        };
-        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(prod.Title, parameters, options);
-        var result = await dialog.Result;
-        if (result != null && !result.Canceled)
+            var outcome = await TopicGenerationService.GenerateTopicAsync(_channel.Id, _currentUserId, DateTimeOffset.UtcNow, CancellationToken.None);
+            await HandleGenerationOutcomeAsync(outcome);
+        }
+        finally
         {
-            await LoadDataAsync();
+            _isGenerating = false;
         }
     }
 
-    private async Task OpenNewProductionModalAsync()
+    private async Task HandleGenerationOutcomeAsync(TopicGenerationOutcome outcome)
     {
-        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
-        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.NewProductionDialog>("Schedule Production", options);
-        var result = await dialog.Result;
-        if (result != null && !result.Canceled)
+        if (outcome.Success)
         {
-            await LoadDataAsync();
+            _ideas = await ContentIdeaService.GetIdeasAsync(_channel!.Id, _currentUserId!, CancellationToken.None);
+            Snackbar.Add("New topic idea generated.", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add($"Topic generation failed: {outcome.FailureMessage}", Severity.Warning);
         }
     }
 
-    private Color GetChipColor(ProductionState state) => state switch
+    private void BeginEdit(ContentIdeaSnapshot idea)
     {
-        ProductionState.Published => Color.Success,
-        ProductionState.Scheduled => Color.Tertiary,
-        ProductionState.Rendering => Color.Warning,
-        ProductionState.ScriptReview => Color.Warning,
-        ProductionState.Failed => Color.Error,
-        _ => Color.Primary
-    };
+        _editingIdeaId = idea.Id;
+        _editTopic = idea.Topic;
+        _editAngle = idea.Angle;
+        _editRationale = idea.Rationale;
+        _editAudience = idea.TargetAudience;
+        _editDurationSeconds = idea.ExpectedDurationSeconds;
+    }
+
+    private async Task SaveEditAsync(Guid ideaId)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ContentIdeaService.EditIdeaAsync(
+                _channel.Id, _currentUserId, ideaId, _editTopic, _editAngle, _editRationale, _editAudience, _editDurationSeconds,
+                DateTimeOffset.UtcNow, CancellationToken.None);
+            _editingIdeaId = null;
+            _ideas = await ContentIdeaService.GetIdeasAsync(_channel.Id, _currentUserId, CancellationToken.None);
+            Snackbar.Add("Idea updated.", Severity.Success);
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task RejectIdeaAsync(Guid ideaId)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        await ContentIdeaService.RejectIdeaAsync(_channel.Id, _currentUserId, ideaId, "Rejected by operator", DateTimeOffset.UtcNow, CancellationToken.None);
+        _ideas = await ContentIdeaService.GetIdeasAsync(_channel.Id, _currentUserId, CancellationToken.None);
+        Snackbar.Add("Idea rejected.", Severity.Info);
+    }
+
+    private async Task RegenerateIdeaAsync(Guid ideaId)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var outcome = await ContentIdeaService.RegenerateIdeaAsync(
+            _channel.Id, _currentUserId, ideaId, "Regenerated by operator", DateTimeOffset.UtcNow, CancellationToken.None);
+        await HandleGenerationOutcomeAsync(outcome);
+    }
+
+    private async Task AcceptIdeaAsync(Guid ideaId)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await ProductionSchedulingService.AcceptIdeaAsync(_channel.Id, _currentUserId, ideaId, DateTimeOffset.UtcNow, CancellationToken.None);
+            _ideas = await ContentIdeaService.GetIdeasAsync(_channel.Id, _currentUserId, CancellationToken.None);
+            Snackbar.Add("Idea accepted; production created.", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add($"Could not accept idea: {ex.Message}", Severity.Error);
+        }
+    }
 }
