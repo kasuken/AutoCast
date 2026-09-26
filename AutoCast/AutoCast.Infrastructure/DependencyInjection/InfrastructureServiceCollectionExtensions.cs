@@ -1,11 +1,15 @@
 using AutoCast.Application.Abstractions;
+using AutoCast.Application.Channels;
+using AutoCast.Application.Planning;
 using AutoCast.Application.Providers;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
+using AutoCast.Providers.Llm;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace AutoCast.Infrastructure.DependencyInjection;
@@ -47,6 +51,14 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IChannelRepository, EfChannelRepository>();
         services.AddScoped<IWorkflowExecutionRepository, EfWorkflowExecutionRepository>();
+        services.AddScoped<IChannelService, ChannelService>();
+        services.AddScoped<IChannelReadinessService, ChannelReadinessService>();
+        services.AddScoped<IYouTubeConnectionStatusProvider, NotYetConnectedYouTubeConnectionStatusProvider>();
+        services.AddScoped<IContentCalendarService, ContentCalendarService>();
+        services.AddScoped<ITopicGenerationService, TopicGenerationService>();
+        services.AddScoped<IContentIdeaService, ContentIdeaService>();
+        services.AddScoped<IProductionSchedulingService, ProductionSchedulingService>();
+        services.TryAddSingleton<ILLMProvider, UnconfiguredLlmProvider>();
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 

@@ -1,6 +1,18 @@
 @page "/channel"
 @attribute [Authorize]
-@inject IProductionService ProductionService
+@using System.Security.Claims
+@using AutoCast.Application.Abstractions
+@using AutoCast.Application.Channels
+@using DomainChannel = AutoCast.Domain.Channels
+@using DomainApprovalMode = AutoCast.Domain.Enums.ApprovalMode
+@using AutoCast.Application.Providers
+@using AutoCast.Domain.Enums
+@using AutoCast.Providers.Common
+@inject IChannelService ChannelService
+@inject IChannelReadinessService ChannelReadinessService
+@inject IProviderConfigurationService ProviderConfigurationService
+@inject IProviderReadinessService ProviderReadinessService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @inject ISnackbar Snackbar
 
 <PageTitle>AutoCast &bull; Channel &amp; Provider Configuration</PageTitle>
@@ -19,17 +31,74 @@
         </MudText>
     </div>
 
-    <MudButton Variant="Variant.Filled"
-               Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.Save"
-               OnClick="@SaveSettings"
-               Class="rounded-lg font-weight-bold">
-        Save Changes
-    </MudButton>
+    @if (_channel is not null)
+    {
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Save"
+                   OnClick="@SaveAsync"
+                   Disabled="@_isSaving"
+                   Class="rounded-lg font-weight-bold">
+            Save Changes
+        </MudButton>
+    }
 </div>
 
-@if (_channel != null)
+@if (_isLoading)
 {
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-6" />
+}
+else if (_channel is null)
+{
+    <MudCard Elevation="0" Class="glass-panel pa-5">
+        <div class="d-flex align-center gap-2 mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.AddCircle" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Create Your Channel</MudText>
+        </div>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;" Class="mb-4">
+            AutoCast supports one channel per operator. Set the essentials below to get started &mdash; you can refine strategy and provider details afterward.
+        </MudText>
+
+        <MudTextField @bind-Value="@_edit.ChannelName" Label="Channel Name" Variant="Variant.Outlined" Class="mb-3" />
+        <MudTextField @bind-Value="@_edit.Topic" Label="Channel Topic / Niche" Variant="Variant.Outlined" Class="mb-3" />
+        <MudTextField @bind-Value="@_edit.Audience" Label="Target Audience" Variant="Variant.Outlined" Class="mb-3" Lines="2" />
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@CreateAsync" Disabled="@_isSaving" Class="mt-2">
+            Create Channel
+        </MudButton>
+    </MudCard>
+}
+else
+{
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Filled.HealthAndSafety" Color="@(_channelReadiness is { IsReady: true } ? Color.Success : Color.Warning)" />
+                <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">
+                    Automation Readiness
+                </MudText>
+                @if (_channelReadiness is not null)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(_channelReadiness.IsReady ? Color.Success : Color.Warning)">
+                        @(_channelReadiness.IsReady ? "Ready" : "Not Ready")
+                    </MudChip>
+                }
+            </div>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@CheckChannelReadinessAsync">
+                Check Automation Readiness
+            </MudButton>
+        </div>
+        @if (_channelReadiness is { IsReady: false })
+        {
+            <ul class="mt-2" style="color: #FCA5A5;">
+                @foreach (var failure in _channelReadiness.Failures)
+                {
+                    <li>@failure</li>
+                }
+            </ul>
+        }
+    </MudCard>
+
     <MudGrid Spacing="3">
         <!-- Channel Profile Card -->
         <MudItem xs="12" md="6">
@@ -39,47 +108,78 @@
                     <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Channel Profile</MudText>
                 </div>
 
-                <MudTextField @bind-Value="@_channel.Name" Label="Channel Name" Variant="Variant.Outlined" Class="mb-3" />
-                <MudTextField @bind-Value="@_channel.Handle" Label="YouTube Handle" Variant="Variant.Outlined" Class="mb-3" />
-                <MudTextField @bind-Value="@_channel.TargetAudience" Label="Target Audience Persona" Variant="Variant.Outlined" Class="mb-3" Lines="2" />
-                <MudTextField @bind-Value="@_channel.Tone" Label="Editorial Tone &amp; Voice" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.ChannelName" Label="Channel Name" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.Topic" Label="Channel Topic / Niche" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.Audience" Label="Target Audience Persona" Variant="Variant.Outlined" Class="mb-3" Lines="2" />
+                <MudTextField @bind-Value="@_edit.Language" Label="Language" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.Tone" Label="Editorial Tone &amp; Voice" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.ThumbnailStyle" Label="Thumbnail Style Guidance" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.CallToAction" Label="Default Call To Action" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.ContentTypesCsv" Label="Content Types (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.SourceRequirementsCsv" Label="Source Requirements (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
 
                 <MudGrid Spacing="2">
                     <MudItem xs="6">
-                        <MudNumericField @bind-Value="@_channel.TargetDurationMinutes" Label="Target Video Duration (Min)" Variant="Variant.Outlined" Min="4" Max="30" />
+                        <MudNumericField @bind-Value="@_edit.TargetDurationMinutes" Label="Target Video Duration (Min)" Variant="Variant.Outlined" Min="1" Max="240" />
                     </MudItem>
                     <MudItem xs="6">
-                        <MudTextField @bind-Value="@_channel.DefaultPublishTimeUtc" Label="Release Time (UTC)" Variant="Variant.Outlined" />
+                        <MudNumericField @bind-Value="@_edit.PublishingFrequencyPerWeek" Label="Videos / Week" Variant="Variant.Outlined" Min="1" Max="7" />
+                    </MudItem>
+                </MudGrid>
+                <MudGrid Spacing="2" Class="mt-1">
+                    <MudItem xs="6">
+                        <MudTextField @bind-Value="@_edit.PublishingTimeText" Label="Publishing Time (HH:mm, local)" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTextField @bind-Value="@_edit.PublishingTimeZoneId" Label="Time Zone (IANA or Windows id)" Variant="Variant.Outlined" />
                     </MudItem>
                 </MudGrid>
             </MudCard>
         </MudItem>
 
-        <!-- Approval Mode & Stage Gates -->
+        <!-- Approval Mode & Editorial Strategy -->
         <MudItem xs="12" md="6">
             <MudCard Elevation="0" Class="glass-panel pa-5 h-100">
                 <div class="d-flex align-center gap-2 mb-3">
                     <MudIcon Icon="@Icons.Material.Filled.Shield" Color="Color.Warning" />
-                    <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Approval Gates &amp; Automation</MudText>
+                    <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Approval Mode &amp; Editorial Strategy</MudText>
                 </div>
 
                 <div class="p-3 mb-4 rounded-lg" style="background: rgba(0, 180, 250, 0.05); border: 1px solid rgba(0, 180, 250, 0.15);">
                     <div class="d-flex align-center justify-space-between mb-2">
                         <span class="font-mono text-caption" style="color: var(--autocast-cyan); font-weight: 700;">OPERATIONAL MODE</span>
-                        <MudChip T="string" Color="@(_channel.ApprovalMode == ApprovalMode.ReviewMode ? Color.Warning : Color.Success)" Size="Size.Small">
-                            @(_channel.ApprovalMode == ApprovalMode.ReviewMode ? "Review Mode Active" : "Full Auto Active")
+                        <MudChip T="string" Color="@(_edit.ApprovalMode == DomainApprovalMode.ReviewMode ? Color.Warning : Color.Success)" Size="Size.Small">
+                            @(_edit.ApprovalMode == DomainApprovalMode.ReviewMode ? "Review Mode Active" : "Full Auto Active")
                         </MudChip>
                     </div>
-                    <MudSwitch @bind-Value="@_isReviewMode" Color="Color.Warning" Label="Enable Human Review Mode (pauses at configured stage gates)" />
+                    <MudSwitch T="bool" Value="@(_edit.ApprovalMode == DomainApprovalMode.ReviewMode)"
+                               ValueChanged="@((bool value) => _edit.ApprovalMode = value ? DomainApprovalMode.ReviewMode : DomainApprovalMode.FullAuto)"
+                               Color="Color.Warning" Label="Enable Human Review Mode (pauses at configured stage gates)" />
                 </div>
 
-                <MudText Typo="Typo.subtitle2" Class="font-mono mb-2" Style="color: #94A3B8;">CONFIGURED STAGE GATES</MudText>
-                <div class="d-flex flex-column gap-2">
-                    <MudCheckBox @bind-Value="@_gateTopic" Label="Topic Gate: Requires approval before research and scripting begins" Color="Color.Primary" />
-                    <MudCheckBox @bind-Value="@_gateScript" Label="Script Gate: Requires review pass approval before voice/video generation" Color="Color.Primary" />
-                    <MudCheckBox @bind-Value="@_gateVideo" Label="Video Gate: Requires assembled video check before YouTube upload" Color="Color.Primary" />
-                    <MudCheckBox @bind-Value="@_gateMetadata" Label="Metadata Gate: Requires title and thumbnail candidate selection" Color="Color.Primary" />
+                <MudText Typo="Typo.subtitle2" Class="font-mono mb-2" Style="color: #94A3B8;">STAGE GATES</MudText>
+                <div class="d-flex flex-column gap-2 mb-4">
+                    <MudTooltip Text="Per-stage gate selection ships with EPIC-APPROVAL (TASK-APPROVAL-01); Review Mode currently pauses at every gate.">
+                        <MudCheckBox T="bool" Value="true" ReadOnly="true" Label="Topic Gate" Color="Color.Primary" />
+                    </MudTooltip>
+                    <MudTooltip Text="Per-stage gate selection ships with EPIC-APPROVAL (TASK-APPROVAL-01); Review Mode currently pauses at every gate.">
+                        <MudCheckBox T="bool" Value="true" ReadOnly="true" Label="Script Gate" Color="Color.Primary" />
+                    </MudTooltip>
+                    <MudTooltip Text="Per-stage gate selection ships with EPIC-APPROVAL (TASK-APPROVAL-01); Review Mode currently pauses at every gate.">
+                        <MudCheckBox T="bool" Value="true" ReadOnly="true" Label="Video Gate" Color="Color.Primary" />
+                    </MudTooltip>
+                    <MudTooltip Text="Per-stage gate selection ships with EPIC-APPROVAL (TASK-APPROVAL-01); Review Mode currently pauses at every gate.">
+                        <MudCheckBox T="bool" Value="true" ReadOnly="true" Label="Metadata Gate" Color="Color.Primary" />
+                    </MudTooltip>
                 </div>
+
+                <MudText Typo="Typo.subtitle2" Class="font-mono mb-2" Style="color: #94A3B8;">EDITORIAL STRATEGY</MudText>
+                <MudTextField @bind-Value="@_edit.AllowedTopicsCsv" Label="Allowed Topics (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.ExcludedTopicsCsv" Label="Excluded Topics (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.EditorialConstraintsCsv" Label="Editorial Constraints (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.TrustedSourcesCsv" Label="Trusted Sources (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.ContentGoalsCsv" Label="Content Goals (comma-separated)" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="@_edit.StyleGuidance" Label="Style Guidance" Variant="Variant.Outlined" Lines="3" />
             </MudCard>
         </MudItem>
 
@@ -91,85 +191,421 @@
                         <MudIcon Icon="@Icons.Material.Filled.Sensors" Color="Color.Primary" />
                         <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Provider Abstractions &amp; Secret Governance</MudText>
                     </div>
-                    <span class="font-mono text-caption" style="color: #64748B;">Secrets managed via Azure Key Vault</span>
+                    <div class="d-flex align-center gap-2">
+                        <span class="font-mono text-caption" style="color: #64748B;">Secrets managed via Azure Key Vault</span>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@CheckReadinessAsync">
+                            Check Readiness
+                        </MudButton>
+                    </div>
                 </div>
 
-                <MudGrid Spacing="3">
-                    <MudItem xs="12" md="4">
-                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
-                            <div class="d-flex align-center justify-space-between mb-2">
-                                <span class="font-mono text-caption" style="color: var(--autocast-cyan); font-weight: 700;">IVideoGenerator</span>
-                                <span class="status-pulse-dot success"></span>
-                            </div>
-                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">Wan 2.2 on RunPod</MudText>
-                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
-                                Serverless GPU endpoint with async polling (/run &rarr; /status)
-                            </MudText>
-                            <div class="font-mono text-caption" style="color: #64748B;">
-                                Secret: <code>vault://autocast/runpod-api-key</code>
-                            </div>
-                        </div>
-                    </MudItem>
+                @foreach (var kind in ProviderKinds)
+                {
+                    var configuration = _providerConfigurations.FirstOrDefault(configuration => configuration.Kind == kind);
+                    var readiness = _readiness.FirstOrDefault(result => result.Kind == kind);
 
-                    <MudItem xs="12" md="4">
-                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
-                            <div class="d-flex align-center justify-space-between mb-2">
-                                <span class="font-mono text-caption" style="color: var(--autocast-indigo); font-weight: 700;">ILLMProvider</span>
-                                <span class="status-pulse-dot success"></span>
-                            </div>
-                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">Claude 3.7 Sonnet</MudText>
-                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
-                                Structured script generation &amp; independent review pass
-                            </MudText>
-                            <div class="font-mono text-caption" style="color: #64748B;">
-                                Secret: <code>vault://autocast/anthropic-api-key</code>
-                            </div>
+                    <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                        <div class="d-flex align-center justify-space-between mb-2">
+                            <span class="font-mono text-caption" style="color: var(--autocast-cyan); font-weight: 700;">@kind</span>
+                            @if (readiness is not null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="@ReadinessColor(readiness.Status)">@readiness.Status</MudChip>
+                            }
                         </div>
-                    </MudItem>
 
-                    <MudItem xs="12" md="4">
-                        <div class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
+                        @if (configuration is null)
+                        {
+                            <div class="d-flex align-center gap-2">
+                                <MudTextField @bind-Value="@_newProviderNames[kind]" Label="Provider name" Variant="Variant.Outlined" />
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => AddProviderAsync(kind))">Add</MudButton>
+                            </div>
+                        }
+                        else
+                        {
                             <div class="d-flex align-center justify-space-between mb-2">
-                                <span class="font-mono text-caption" style="color: #EF4444; font-weight: 700;">YouTube OAuth 2.0</span>
-                                <span class="status-pulse-dot success"></span>
+                                <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">@configuration.ProviderName</MudText>
+                                <MudSwitch T="bool" Value="@configuration.IsEnabled"
+                                           ValueChanged="@((bool value) => SetEnabledAsync(configuration, value))"
+                                           Color="Color.Success" Label="Enabled" />
                             </div>
-                            <MudText Typo="Typo.subtitle1" Style="color: #F8FAFC; font-weight: 700;">@_channel.Handle</MudText>
-                            <MudText Typo="Typo.caption" Style="color: #94A3B8; display: block;" Class="mb-2">
-                                Resumable uploads with zero-duplicate protection
-                            </MudText>
-                            <div class="font-mono text-caption" style="color: #64748B;">
-                                Scopes: <code>youtube.upload, youtube.readonly</code>
+
+                            @if (readiness is not null && readiness.Details.Count > 0)
+                            {
+                                <MudText Typo="Typo.caption" Style="color: #F87171;">@string.Join("; ", readiness.Details)</MudText>
+                            }
+
+                            <div class="d-flex flex-wrap gap-2 my-2">
+                                @foreach (var setting in configuration.NonSecretSettings)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@setting.Key = @setting.Value</MudChip>
+                                }
+                                @foreach (var secretReference in configuration.SecretReferenceKeyVaultNames)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Key">@secretReference.Key &rarr; vault://@secretReference.Value</MudChip>
+                                }
                             </div>
-                        </div>
-                    </MudItem>
-                </MudGrid>
+
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" md="4">
+                                    <MudTextField @bind-Value="@_settingDrafts[configuration.Id].Key" Label="Setting key" Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="12" md="4">
+                                    <MudTextField @bind-Value="@_settingDrafts[configuration.Id].Value" Label="Setting value" Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="12" md="4">
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => SetSettingAsync(configuration))">Save Setting</MudButton>
+                                </MudItem>
+                                <MudItem xs="12" md="4">
+                                    <MudTextField @bind-Value="@_secretDrafts[configuration.Id].Key" Label="Secret key" Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="12" md="4">
+                                    <MudTextField @bind-Value="@_secretDrafts[configuration.Id].Value" Label="Key Vault secret name" Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="12" md="4">
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" OnClick="@(() => SetSecretReferenceAsync(configuration))">Save Secret Reference</MudButton>
+                                </MudItem>
+                            </MudGrid>
+                        }
+                    </div>
+                }
             </MudCard>
         </MudItem>
     </MudGrid>
 }
 
 @code {
-    private ChannelSummary? _channel;
-    private bool _isReviewMode = true;
-    private bool _gateTopic = true;
-    private bool _gateScript = true;
-    private bool _gateVideo = false;
-    private bool _gateMetadata = true;
+    private static readonly ProviderKind[] ProviderKinds = Enum.GetValues<ProviderKind>();
+
+    private string? _currentUserId;
+    private ChannelSnapshot? _channel;
+    private ChannelEditModel _edit = new();
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private IReadOnlyList<ProviderConfigurationSnapshot> _providerConfigurations = [];
+    private IReadOnlyList<ProviderReadinessResult> _readiness = [];
+    private ChannelReadinessResult? _channelReadiness;
+    private readonly Dictionary<ProviderKind, string> _newProviderNames =
+        Enum.GetValues<ProviderKind>().ToDictionary(kind => kind, _ => string.Empty);
+    private readonly Dictionary<Guid, KeyValueDraft> _settingDrafts = [];
+    private readonly Dictionary<Guid, KeyValueDraft> _secretDrafts = [];
 
     protected override async Task OnInitializedAsync()
     {
-        _channel = await ProductionService.GetChannelSummaryAsync();
-        if (_channel != null)
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_currentUserId is null)
         {
-            _isReviewMode = _channel.ApprovalMode == ApprovalMode.ReviewMode;
+            _isLoading = false;
+            return;
+        }
+
+        _isLoading = true;
+        _channel = await ChannelService.GetForOwnerAsync(_currentUserId, CancellationToken.None);
+        if (_channel is not null)
+        {
+            _edit = ChannelEditModel.FromSnapshot(_channel);
+            _providerConfigurations = await ProviderConfigurationService.GetForChannelAsync(
+                _channel.Id, _currentUserId, CancellationToken.None);
+            foreach (var configuration in _providerConfigurations)
+            {
+                _settingDrafts.TryAdd(configuration.Id, new KeyValueDraft());
+                _secretDrafts.TryAdd(configuration.Id, new KeyValueDraft());
+            }
+        }
+
+        _isLoading = false;
+    }
+
+    private async Task AddProviderAsync(ProviderKind kind)
+    {
+        if (_channel is null || _currentUserId is null || !_newProviderNames.TryGetValue(kind, out var name) || string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            await ProviderConfigurationService.AddAsync(
+                _channel.Id, _currentUserId, kind, name, DateTimeOffset.UtcNow, CancellationToken.None);
+            _newProviderNames[kind] = string.Empty;
+            await LoadAsync();
+            Snackbar.Add($"{kind} provider configured.", Severity.Success);
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not add provider: {ex.Message}", Severity.Error);
         }
     }
 
-    private async Task SaveSettings()
+    private async Task SetEnabledAsync(ProviderConfigurationSnapshot configuration, bool isEnabled)
     {
-        if (_channel is null) return;
-        _channel.ApprovalMode = _isReviewMode ? ApprovalMode.ReviewMode : ApprovalMode.FullAuto;
-        await ProductionService.ToggleApprovalModeAsync(_channel.ApprovalMode);
-        Snackbar.Add("Channel settings and provider configuration saved!", Severity.Success);
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        await ProviderConfigurationService.SetEnabledAsync(
+            _channel.Id, _currentUserId, configuration.Id, isEnabled, DateTimeOffset.UtcNow, CancellationToken.None);
+        await LoadAsync();
+    }
+
+    private async Task SetSettingAsync(ProviderConfigurationSnapshot configuration)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var draft = _settingDrafts[configuration.Id];
+        if (string.IsNullOrWhiteSpace(draft.Key))
+        {
+            return;
+        }
+
+        try
+        {
+            await ProviderConfigurationService.SetNonSecretSettingAsync(
+                _channel.Id, _currentUserId, configuration.Id, draft.Key, draft.Value, DateTimeOffset.UtcNow, CancellationToken.None);
+            _settingDrafts[configuration.Id] = new KeyValueDraft();
+            await LoadAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not save setting: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SetSecretReferenceAsync(ProviderConfigurationSnapshot configuration)
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        var draft = _secretDrafts[configuration.Id];
+        if (string.IsNullOrWhiteSpace(draft.Key) || string.IsNullOrWhiteSpace(draft.Value))
+        {
+            return;
+        }
+
+        try
+        {
+            await ProviderConfigurationService.SetSecretReferenceAsync(
+                _channel.Id, _currentUserId, configuration.Id, draft.Key, draft.Value, DateTimeOffset.UtcNow, CancellationToken.None);
+            _secretDrafts[configuration.Id] = new KeyValueDraft();
+            await LoadAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not save secret reference: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CheckReadinessAsync()
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        _readiness = await ProviderReadinessService.CheckChannelReadinessAsync(
+            _channel.Id, _currentUserId, ProviderCallOptions.Create(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Snackbar.Add("Readiness check complete.", Severity.Info);
+    }
+
+    private async Task CheckChannelReadinessAsync()
+    {
+        if (_channel is null || _currentUserId is null)
+        {
+            return;
+        }
+
+        _channelReadiness = await ChannelReadinessService.CheckReadinessAsync(
+            _channel.Id, _currentUserId, ProviderCallOptions.Create(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Snackbar.Add(
+            _channelReadiness.IsReady ? "Channel is ready for automation." : "Channel is not yet ready for automation.",
+            _channelReadiness.IsReady ? Severity.Success : Severity.Warning);
+    }
+
+    private static Color ReadinessColor(ProviderReadinessStatus status) => status switch
+    {
+        ProviderReadinessStatus.Ready => Color.Success,
+        ProviderReadinessStatus.MissingConfiguration => Color.Warning,
+        ProviderReadinessStatus.AuthorizationFailed => Color.Error,
+        ProviderReadinessStatus.QuotaExceeded => Color.Warning,
+        _ => Color.Default
+    };
+
+    private async Task CreateAsync()
+    {
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            var profile = _edit.ToDefaultProfileSettings();
+            var strategy = _edit.ToDefaultStrategySettings();
+            _channel = await ChannelService.CreateAsync(_currentUserId, profile, strategy, DateTimeOffset.UtcNow, CancellationToken.None);
+            _edit = ChannelEditModel.FromSnapshot(_channel);
+            Snackbar.Add("Channel created! Refine strategy and provider details below.", Severity.Success);
+        }
+        catch (DuplicateChannelOwnerException)
+        {
+            Snackbar.Add("You already own a channel; only one channel per user is supported.", Severity.Error);
+            await LoadAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not create the channel: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_currentUserId is null || _channel is null)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            var nowUtc = DateTimeOffset.UtcNow;
+            var profile = _edit.ToProfileSettings();
+            var updated = await ChannelService.UpdateProfileAsync(_channel.Id, _currentUserId, profile, nowUtc, CancellationToken.None);
+
+            var strategy = _edit.ToStrategySettings();
+            updated = await ChannelService.UpdateStrategyAsync(_channel.Id, _currentUserId, strategy, nowUtc, CancellationToken.None);
+
+            _channel = updated;
+            _edit = ChannelEditModel.FromSnapshot(updated);
+            Snackbar.Add("Channel settings saved.", Severity.Success);
+        }
+        catch (ArgumentException ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Snackbar.Add("You are not authorized to edit this channel.", Severity.Error);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private sealed class KeyValueDraft
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+
+    private sealed class ChannelEditModel
+    {
+        public string ChannelName { get; set; } = string.Empty;
+        public string Topic { get; set; } = string.Empty;
+        public string Audience { get; set; } = string.Empty;
+        public string Language { get; set; } = "en";
+        public string Tone { get; set; } = string.Empty;
+        public int TargetDurationMinutes { get; set; } = 8;
+        public int PublishingFrequencyPerWeek { get; set; } = 3;
+        public string PublishingTimeText { get; set; } = "18:00";
+        public string PublishingTimeZoneId { get; set; } = "UTC";
+        public string ContentTypesCsv { get; set; } = "Explainer";
+        public string ThumbnailStyle { get; set; } = string.Empty;
+        public string CallToAction { get; set; } = "Subscribe for more";
+        public string SourceRequirementsCsv { get; set; } = string.Empty;
+        public DomainApprovalMode ApprovalMode { get; set; } = DomainApprovalMode.ReviewMode;
+        public string AllowedTopicsCsv { get; set; } = string.Empty;
+        public string ExcludedTopicsCsv { get; set; } = string.Empty;
+        public string EditorialConstraintsCsv { get; set; } = string.Empty;
+        public string TrustedSourcesCsv { get; set; } = string.Empty;
+        public string ContentGoalsCsv { get; set; } = string.Empty;
+        public string StyleGuidance { get; set; } = string.Empty;
+
+        public static ChannelEditModel FromSnapshot(ChannelSnapshot snapshot) => new()
+        {
+            ChannelName = snapshot.ChannelName,
+            Topic = snapshot.Topic,
+            Audience = snapshot.Audience,
+            Language = snapshot.Language,
+            Tone = snapshot.Tone,
+            TargetDurationMinutes = snapshot.TargetDurationMinutes,
+            PublishingFrequencyPerWeek = snapshot.PublishingFrequencyPerWeek,
+            PublishingTimeText = snapshot.PublishingTime.ToString("HH:mm"),
+            PublishingTimeZoneId = snapshot.PublishingTimeZoneId,
+            ContentTypesCsv = string.Join(", ", snapshot.ContentTypes),
+            ThumbnailStyle = snapshot.ThumbnailStyle,
+            CallToAction = snapshot.CallToAction,
+            SourceRequirementsCsv = string.Join(", ", snapshot.SourceRequirements),
+            ApprovalMode = snapshot.ApprovalMode,
+            AllowedTopicsCsv = string.Join(", ", snapshot.AllowedTopics),
+            ExcludedTopicsCsv = string.Join(", ", snapshot.ExcludedTopics),
+            EditorialConstraintsCsv = string.Join(", ", snapshot.EditorialConstraints),
+            TrustedSourcesCsv = string.Join(", ", snapshot.TrustedSources),
+            ContentGoalsCsv = string.Join(", ", snapshot.ContentGoals),
+            StyleGuidance = snapshot.StyleGuidance
+        };
+
+        public DomainChannel.ChannelProfileSettings ToProfileSettings() => new(
+            ChannelName,
+            Topic,
+            Audience,
+            Language,
+            Tone,
+            TargetDurationMinutes,
+            PublishingFrequencyPerWeek,
+            TimeOnly.Parse(PublishingTimeText),
+            AutoCast.Domain.Common.TimeZoneId.From(PublishingTimeZoneId),
+            SplitCsv(ContentTypesCsv),
+            ThumbnailStyle,
+            CallToAction,
+            SplitCsv(SourceRequirementsCsv),
+            ApprovalMode);
+
+        public DomainChannel.ChannelProfileSettings ToDefaultProfileSettings() => ToProfileSettings() with
+        {
+            Tone = string.IsNullOrWhiteSpace(Tone) ? "Clear and engaging" : Tone,
+            ThumbnailStyle = string.IsNullOrWhiteSpace(ThumbnailStyle) ? "Clean, high-contrast diagrams" : ThumbnailStyle,
+            CallToAction = string.IsNullOrWhiteSpace(CallToAction) ? "Subscribe for more" : CallToAction,
+            ContentTypes = SplitCsv(ContentTypesCsv).Count == 0 ? ["Explainer"] : SplitCsv(ContentTypesCsv)
+        };
+
+        public DomainChannel.ChannelStrategySettings ToStrategySettings() => new(
+            SplitCsv(AllowedTopicsCsv),
+            SplitCsv(ExcludedTopicsCsv),
+            SplitCsv(EditorialConstraintsCsv),
+            SplitCsv(TrustedSourcesCsv),
+            SplitCsv(ContentGoalsCsv),
+            StyleGuidance);
+
+        public DomainChannel.ChannelStrategySettings ToDefaultStrategySettings()
+        {
+            var allowed = SplitCsv(AllowedTopicsCsv);
+            var goals = SplitCsv(ContentGoalsCsv);
+            return new DomainChannel.ChannelStrategySettings(
+                allowed.Count == 0 ? [string.IsNullOrWhiteSpace(Topic) ? "General" : Topic] : allowed,
+                SplitCsv(ExcludedTopicsCsv),
+                SplitCsv(EditorialConstraintsCsv),
+                SplitCsv(TrustedSourcesCsv),
+                goals.Count == 0 ? ["Publish helpful, accurate content"] : goals,
+                string.IsNullOrWhiteSpace(StyleGuidance) ? "Clear and engaging" : StyleGuidance);
+        }
+
+        private static IReadOnlyCollection<string> SplitCsv(string value) =>
+            value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 }

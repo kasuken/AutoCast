@@ -110,4 +110,161 @@ public sealed class EfChannelRepositoryTests(PostgreSqlFixture fixture)
         Assert.NotNull(persistedChannel);
         Assert.False(persistedChannel.GetProviderConfiguration(configurationId).IsEnabled);
     }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FindByOwnerAsync_returns_the_owners_channel()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        string ownerUserId;
+        Guid channelId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var context = seedScope.ServiceProvider.GetRequiredService<AutoCastDbContext>();
+            await context.Database.MigrateAsync();
+
+            var user = new TestIdentityUserBuilder().Build();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+
+            var channel = DomainTestData.CreateChannel(user.Id);
+            context.Channels.Add(channel);
+            await context.SaveChangesAsync();
+
+            ownerUserId = user.Id;
+            channelId = channel.Id;
+        }
+
+        await using var readScope = factory.Services.CreateAsyncScope();
+        var repository = readScope.ServiceProvider.GetRequiredService<IChannelRepository>();
+
+        var found = await repository.FindByOwnerAsync(ownerUserId, CancellationToken.None);
+
+        Assert.NotNull(found);
+        Assert.Equal(channelId, found.Id);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task AddAsync_then_SaveChangesAsync_persists_a_new_channel()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        string ownerUserId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var context = seedScope.ServiceProvider.GetRequiredService<AutoCastDbContext>();
+            await context.Database.MigrateAsync();
+
+            var user = new TestIdentityUserBuilder().Build();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+            ownerUserId = user.Id;
+        }
+
+        await using var writeScope = factory.Services.CreateAsyncScope();
+        var repository = writeScope.ServiceProvider.GetRequiredService<IChannelRepository>();
+        var channel = DomainTestData.CreateChannel(ownerUserId);
+
+        await repository.AddAsync(channel, CancellationToken.None);
+        await repository.SaveChangesAsync(CancellationToken.None);
+
+        var persisted = await repository.FindAsync(channel.Id, CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ownerUserId, persisted.OwnerUserId);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task SaveChangesAsync_throws_duplicate_channel_owner_when_the_database_unique_constraint_is_violated()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        string ownerUserId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var context = seedScope.ServiceProvider.GetRequiredService<AutoCastDbContext>();
+            await context.Database.MigrateAsync();
+
+            var user = new TestIdentityUserBuilder().Build();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+            ownerUserId = user.Id;
+
+            var firstChannel = DomainTestData.CreateChannel(ownerUserId);
+            context.Channels.Add(firstChannel);
+            await context.SaveChangesAsync();
+        }
+
+        await using var writeScope = factory.Services.CreateAsyncScope();
+        var repository = writeScope.ServiceProvider.GetRequiredService<IChannelRepository>();
+        var secondChannel = DomainTestData.CreateChannel(ownerUserId);
+        await repository.AddAsync(secondChannel, CancellationToken.None);
+
+        await Assert.ThrowsAsync<DuplicateChannelOwnerException>(
+            () => repository.SaveChangesAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FindAsync_round_trips_ideas_calendar_slots_and_productions()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        Guid channelId;
+        Guid ideaId;
+        Guid slotId;
+        Guid productionId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var context = seedScope.ServiceProvider.GetRequiredService<AutoCastDbContext>();
+            await context.Database.MigrateAsync();
+
+            var user = new TestIdentityUserBuilder().Build();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+
+            var channel = DomainTestData.CreateChannel(user.Id);
+            var idea = channel.AddIdea(
+                "Rainbows",
+                "Explain refraction",
+                "A familiar optical effect",
+                "General audience",
+                600,
+                AutoCast.Domain.Channels.ContentIdeaProvenance.Manual("editor"),
+                DomainTestData.At(1));
+            var production = channel.AcceptIdeaAndCreateProduction(idea.Id, DomainTestData.At(2));
+            var slot = channel.AddCalendarSlot(DomainTestData.At(60), DomainTestData.At(3));
+
+            context.Channels.Add(channel);
+            await context.SaveChangesAsync();
+
+            channelId = channel.Id;
+            ideaId = idea.Id;
+            slotId = slot.Id;
+            productionId = production.Id;
+        }
+
+        await using var readScope = factory.Services.CreateAsyncScope();
+        var repository = readScope.ServiceProvider.GetRequiredService<IChannelRepository>();
+
+        var persistedChannel = await repository.FindAsync(channelId, CancellationToken.None);
+
+        Assert.NotNull(persistedChannel);
+        Assert.Contains(persistedChannel.Ideas, idea => idea.Id == ideaId);
+        Assert.Contains(persistedChannel.Calendar.Slots, slot => slot.Id == slotId);
+        Assert.Contains(persistedChannel.Productions, production => production.Id == productionId);
+
+        // Re-loading and re-accepting the same idea must not create a second Production - the
+        // in-memory duplicate check in Channel.AcceptIdeaAndCreateProduction only works when the
+        // ProductionEntries collection has actually been loaded from the database.
+        var secondAcceptance = persistedChannel.AcceptIdeaAndCreateProduction(ideaId, DomainTestData.At(4));
+        Assert.Equal(productionId, secondAcceptance.Id);
+        Assert.Single(persistedChannel.Productions);
+    }
 }
