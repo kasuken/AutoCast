@@ -11,6 +11,9 @@ public sealed class MediaOptions
     /// <summary>The default synthesis voice used when a channel has no explicit voice provider configuration (Azure AI Speech neural voice, DISC-01).</summary>
     public string DefaultVoiceId { get; init; } = "en-US-JennyNeural";
 
+    /// <summary>The default video-generation provider name used when a channel has no explicit video provider configuration (AGENTS.md: Wan 2.2 on RunPod).</summary>
+    public string DefaultVideoProviderName { get; init; } = "RunPod-Wan2.2";
+
     /// <summary>Wan 2.2's per-scene clip length cap, in seconds (DISC-07).</summary>
     public int MaxSceneDurationSeconds { get; init; } = 6;
 
