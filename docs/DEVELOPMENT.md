@@ -114,6 +114,40 @@ the job's persisted history is still readable.
 - A stage effect's own duration is recorded both as a log field and as the `autocast.workflow.stage_effect.duration` histogram on the `AutoCast.Workflow` meter (also registered with the metrics pipeline above).
 - `WorkflowCorrelationHttpMessageHandler` is forward-looking groundwork for the RunPod (Wan 2.2), YouTube, and Blob Storage HTTP clients later content/media epics will add: it stamps the current activity's trace context and safe correlation identifiers as headers, and records `autocast.workflow.provider_http_call.duration`. No real provider client exists yet - a future one opts in with `services.AddHttpClient("RunPod").AddHttpMessageHandler<WorkflowCorrelationHttpMessageHandler>()`.
 
+### Credential and sensitive-payload redaction
+
+TASK-OBS-06 (GitHub issue #135) closes the gap the sections above leave open: every provider adapter builds its own failure/log messages, so nothing previously *guaranteed* one of them could never interpolate a raw credential into a message that then flows into logs, trace attributes, or a persisted failure reason. `AutoCast.Providers.Common.SecretRedactor` is the fix — a single, small, shared utility:
+
+- `SecretRedactor.Redact(text)` pattern-matches the credential shapes this codebase's HTTP diagnostics can produce (an Azure Storage/Service Bus connection string's `AccountKey`/`SharedAccessKey`/`SharedAccessSignature` segment, an `Authorization: Bearer` value, a `sig=` SAS query parameter, a key-value or JSON field named like an API key/subscription key/client secret/access token/password) and replaces only the sensitive value with `[REDACTED]`.
+- `ProviderFailure.Create` calls `Redact` on every message it is given, unconditionally — this is the single choke point every adapter's `ProviderFailure.Create` call already passes through, so every `ProviderFailure.Message` in the system gets this safety net whether or not the adapter that produced it remembered to redact anything itself. From there it is safe by construction wherever it is read: `WorkflowStepExecutor.ExecuteAsync` sets the failed step's `Activity` status and the persisted `WorkflowStep`/`Production` failure reason directly from `failure.Message`.
+- `SecretRedactor.RedactKnownSecrets(text, knownSecrets...)` is the stronger, adapter-level guarantee: `AzureOpenAiLlmProvider`/`AzureOpenAiResearchProvider` (via the shared `AzureOpenAiChatCompletionClient`), `AzureOpenAiThumbnailProvider`, `AzureSpeechVoiceProvider`, and `RunPodVideoGenerator` each call it with their own configured API key before embedding a bounded response-body excerpt into a validation-category failure message (the one case where an upstream 4xx response could echo the credential it just rejected back verbatim) or, for RunPod, before surfacing a job's provider-reported error string as `VideoRender.FailureReason`.
+
+**Allowed correlation fields.** Only these ever appear in a log record, trace attribute/span tag, or `ProviderFailure`/health-check message: the `Production`/`WorkflowExecution`/`WorkflowStep` id, the workflow stage key, the provider name (a fixed adapter identifier, e.g. `"RunPod"`), a correlation id, an HTTP status code, and a retry/attempt count. A key/token/connection string, or a full request/response body verbatim, is never one of them — see `WorkflowTelemetry`'s and `ProviderTelemetry`'s own tag documentation for the exact bounded set. `/health/live` and `/health/ready` never serialize a health check's `Exception` or `Data`, only its bounded `Status` string and a hand-written, secret-free `Description`.
+
+**Data-minimization principle.** Every signal this system emits is scoped to what an operator needs to *locate and triage* a Production/step without ever needing the payload that caused the failure: an id to look the record up by, a category to know whether retrying makes sense, and a human-readable but credential-free description of what went wrong. Anything with a longer useful life than that — the literal provider request/response that produced a failure — belongs in DISC-04's "raw provider prompt/response trace" retention class, which is itself redacted at write time (not just at read time) and swept after 30 days; it is never assumed safe to fall back to logs or traces instead.
+
+Not in scope here: secure persistence of a YouTube OAuth token (`TASK-YT-03`, a separate, not-yet-implemented epic (`EPIC-YT`)) — this section covers the provider adapters and workflow/observability surfaces that exist today, not that future token store.
+
+### Detecting stuck, failing, or delayed Productions
+
+TASK-OBS-05 (GitHub issue #138) adds the application-level detection/emission a future Azure Monitor
+alert rule would attach to (actual alert-rule provisioning is out of scope — there is no
+infrastructure-as-code in this repo yet, see `EPIC-AZURE`). `AutoCast.Application.Workflow.Diagnostics.ProductionHealthDetector`
+runs on a recurring Hangfire job (`autocast-production-health-monitor`, registered by
+`AddAutoCastProductionHealthMonitoring`, on the `ProductionHealthMonitor:CronSchedule` cron — default
+every 5 minutes) and reports five conditions, each past a configurable threshold under the
+`ProductionHealthMonitor` configuration section: a `WorkflowStep` stuck `Running` or
+`WaitingForApproval`, a Production whose failure has exhausted its retry budget
+(`WorkflowRetryPolicy`), workflow-step dispatch backlog growth (read from Hangfire's own monitoring
+API via `IWorkflowBacklogProbe` — no new counter was introduced), and a `CalendarSlot` that missed its
+scheduled cadence. `ProductionHealthSignalEmitter` (a singleton, so its de-duplication state persists
+across cycles) turns each into a structured log record and a count on the `autocast.workflow.health_signal`
+metric (the same `AutoCast.Workflow` Meter `WorkflowTelemetry` already registers, not a parallel one),
+applying a re-arm interval so a persistently stuck condition does not re-alert every single cycle,
+while a condition that recovers and later recurs always re-alerts immediately. See
+`docs/RUNBOOK-production-health-signals.md` for what each condition means and how to locate the
+affected Production/step/slot from the emitted signal alone.
+
 ### Liveness and readiness
 
 `AutoCast.Web` exposes two unauthenticated health endpoints (`AddAutoCastHealthChecks()` in `AutoCast.Infrastructure/DependencyInjection/HealthChecksServiceCollectionExtensions.cs`, mapped in `Program.cs`), each returning a small JSON body (`{"status": "...", "checks": [{"name": "...", "status": "...", "description": "..."}]}`) with no connection string, secret, or exception detail:

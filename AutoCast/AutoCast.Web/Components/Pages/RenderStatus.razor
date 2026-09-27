@@ -1,0 +1,289 @@
+@page "/render-status"
+@attribute [Authorize]
+@using System.Security.Claims
+@using AutoCast.Application.Abstractions
+@using AutoCast.Application.Media
+@using AutoCast.Domain.Enums
+@inject IProductionService ProductionService
+@inject IProductionRenderStatusService RenderStatusService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>AutoCast &bull; Video Rendering</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">RENDER PIPELINE</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">WAN 2.2 &bull; RUNPOD SERVERLESS &bull; FFMPEG ASSEMBLY</span>
+        </div>
+        <MudText Typo="Typo.h4" HtmlTag="h1" Style="font-weight: 800; color: #F8FAFC;">
+            Video Rendering &amp; Validation
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Per-scene render progress, clip previews, and final-video validation findings. Only renders belonging to productions you own are ever shown.
+        </MudText>
+    </div>
+</div>
+
+<MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+    <MudSelect T="Guid" Label="Production" @bind-Value="_selectedProductionId" @bind-Value:after="LoadStatusAsync"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 480px;">
+        @foreach (var production in _productions)
+        {
+            <MudSelectItem Value="@production.Id">@production.Title</MudSelectItem>
+        }
+    </MudSelect>
+</MudCard>
+
+@if (_isLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+else if (_notFound)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" Icon="@Icons.Material.Filled.Info">
+        No render exists for this production yet. This demo item has no backing production in
+        storage until the content pipeline actually renders it.
+    </MudAlert>
+}
+else if (_status is null || _status.VideoRenderId is null)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" Icon="@Icons.Material.Filled.Info">
+        No video render has started for this production yet - scene briefs have not been generated.
+    </MudAlert>
+}
+else
+{
+    <!-- Render overview -->
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+            <div class="d-flex align-center gap-2">
+                <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC;">
+                    Render v@(_status.RenderVersionNumber)
+                </MudText>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@RenderStatusColor(_status.RenderStatus)" Class="font-mono py-0 px-2">
+                    @(_status.RenderStatus?.ToString() ?? "Unknown")
+                </MudChip>
+            </div>
+            <div class="d-flex align-center gap-2">
+                <span class="font-mono text-caption" style="color: #94A3B8;">Validation:</span>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@ValidationStatusColor(_status.LastValidationPassed)" Class="font-mono py-0 px-2">
+                    @ValidationStatusLabel(_status.LastValidationPassed)
+                </MudChip>
+                @if (_status.LastValidatedAtUtc is { } validatedAt)
+                {
+                    <span class="font-mono text-caption" style="color: #64748B;">@validatedAt.ToString("g") UTC</span>
+                }
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_status.RenderFailureReason))
+        {
+            <div class="p-2 mt-3 rounded" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #FCA5A5; font-size: 0.8rem;">
+                @_status.RenderFailureReason
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_status.FinalVideoPreviewUrl))
+        {
+            <div class="mt-3">
+                <MudText Typo="Typo.caption" Class="font-mono mb-1" Style="color: var(--autocast-cyan); font-weight: 700; display: block;">
+                    ASSEMBLED FINAL VIDEO
+                </MudText>
+                <video controls preload="metadata" style="max-width: 480px; width: 100%; border-radius: 8px; border: 1px solid var(--autocast-border);">
+                    <source src="@_status.FinalVideoPreviewUrl" type="video/mp4" />
+                </video>
+            </div>
+        }
+    </MudCard>
+
+    <!-- Per-scene progress -->
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight: 700; color: #F8FAFC;">
+            Scene Render Progress (@_status.Scenes.Count)
+        </MudText>
+
+        @if (_status.Scenes.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">No scenes have been derived from the script yet.</MudAlert>
+        }
+        else
+        {
+            <MudGrid Spacing="3">
+                @foreach (var scene in _status.Scenes)
+                {
+                    <MudItem xs="12" sm="6" md="4">
+                        <MudCard Elevation="0" Class="p-3 rounded-lg h-100" style="background: rgba(15, 22, 38, 0.7); border: 1px solid var(--autocast-border);">
+                            <div class="d-flex align-center justify-space-between mb-2">
+                                <MudText Typo="Typo.subtitle2" Style="font-weight: 700; color: #F8FAFC;">Scene @scene.Order</MudText>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@SceneStatusColor(scene.Status)" Class="font-mono py-0 px-2" Style="height: 20px; font-size: 0.65rem;">
+                                    @scene.Status
+                                </MudChip>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(scene.ClipPreviewUrl))
+                            {
+                                <video controls preload="metadata" style="width: 100%; border-radius: 6px; margin-bottom: 8px;">
+                                    <source src="@scene.ClipPreviewUrl" type="video/mp4" />
+                                </video>
+                            }
+                            else
+                            {
+                                <div class="d-flex align-center justify-center rounded mb-2" style="height: 90px; background: rgba(255,255,255,0.03); border: 1px dashed var(--autocast-border);">
+                                    <MudIcon Icon="@SceneStatusIcon(scene.Status)" Color="@SceneStatusColor(scene.Status)" />
+                                </div>
+                            }
+
+                            <div class="text-caption mb-1" style="color: #94A3B8;">@scene.Prompt</div>
+                            <div class="d-flex align-center justify-space-between text-caption font-mono" style="color: #64748B;">
+                                <span>@scene.DurationSeconds s</span>
+                                <span>Attempt @scene.AttemptCount</span>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(scene.FailureReason))
+                            {
+                                <div class="p-2 mt-2 rounded" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #FCA5A5; font-size: 0.7rem;">
+                                    @scene.FailureReason
+                                </div>
+                            }
+                        </MudCard>
+                    </MudItem>
+                }
+            </MudGrid>
+        }
+    </MudCard>
+
+    <!-- Validation findings -->
+    <MudCard Elevation="0" Class="glass-panel pa-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight: 700; color: #F8FAFC;">
+            Final-Video Validation Findings (@_status.ValidationFindings.Count)
+        </MudText>
+
+        @if (_status.ValidationFindings.Count == 0)
+        {
+            <MudAlert Severity="@(_status.LastValidationPassed == true ? Severity.Success : Severity.Info)" Icon="@Icons.Material.Filled.Info">
+                @(_status.LastValidationPassed == true
+                    ? "The most recent validation pass reported no findings."
+                    : "No validation has run yet for this render.")
+            </MudAlert>
+        }
+        else
+        {
+            @foreach (var finding in _status.ValidationFindings)
+            {
+                <div class="p-2 mb-2 rounded" style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25);">
+                    <div class="d-flex align-center gap-2 mb-1">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="font-mono py-0 px-2" Style="height: 16px; font-size: 0.6rem;">
+                            @finding.Kind
+                        </MudChip>
+                        @if (finding.SceneId is { } sceneId)
+                        {
+                            <span class="font-mono text-caption" style="color: #64748B;">scene @sceneId.ToString()[..8]</span>
+                        }
+                    </div>
+                    <div style="color: #F8FAFC; font-size: 0.85rem;">@finding.Message</div>
+                </div>
+            }
+        }
+    </MudCard>
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public Guid? ProductionId { get; set; }
+
+    private IReadOnlyList<ProductionItem> _productions = [];
+    private ProductionRenderStatus? _status;
+    private Guid _selectedProductionId;
+    private string? _currentUserId;
+    private bool _isLoading = true;
+    private bool _notFound;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        _productions = await ProductionService.GetProductionsAsync();
+        if (_productions.Count > 0)
+        {
+            _selectedProductionId = ProductionId is { } requested && _productions.Any(p => p.Id == requested)
+                ? requested
+                : _productions[0].Id;
+            await LoadStatusAsync();
+        }
+        else
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadStatusAsync()
+    {
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _notFound = false;
+        StateHasChanged();
+
+        try
+        {
+            _status = await RenderStatusService.GetRenderStatusAsync(_selectedProductionId, _currentUserId, CancellationToken.None);
+        }
+        catch (ProductionNotFoundException)
+        {
+            // Indistinguishable from "owned by someone else": both are shown as the same explicit,
+            // non-alarming empty state (matching the Storage epic's asset browser).
+            _status = null;
+            _notFound = true;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static Color RenderStatusColor(VideoRenderStatus? status) => status switch
+    {
+        VideoRenderStatus.Completed => Color.Success,
+        VideoRenderStatus.Failed => Color.Error,
+        VideoRenderStatus.Cancelled => Color.Default,
+        VideoRenderStatus.Running or VideoRenderStatus.Submitted => Color.Primary,
+        _ => Color.Default
+    };
+
+    private static Color SceneStatusColor(SceneRenderStatus status) => status switch
+    {
+        SceneRenderStatus.Completed => Color.Success,
+        SceneRenderStatus.Failed => Color.Error,
+        SceneRenderStatus.Running => Color.Primary,
+        SceneRenderStatus.Submitted => Color.Info,
+        _ => Color.Default
+    };
+
+    private static string SceneStatusIcon(SceneRenderStatus status) => status switch
+    {
+        SceneRenderStatus.Completed => Icons.Material.Filled.CheckCircle,
+        SceneRenderStatus.Failed => Icons.Material.Filled.Error,
+        SceneRenderStatus.Running => Icons.Material.Filled.Autorenew,
+        SceneRenderStatus.Submitted => Icons.Material.Filled.CloudUpload,
+        _ => Icons.Material.Filled.HourglassEmpty
+    };
+
+    private static Color ValidationStatusColor(bool? passed) => passed switch
+    {
+        true => Color.Success,
+        false => Color.Error,
+        null => Color.Default
+    };
+
+    private static string ValidationStatusLabel(bool? passed) => passed switch
+    {
+        true => "Passed",
+        false => "Failed",
+        null => "Not yet validated"
+    };
+}

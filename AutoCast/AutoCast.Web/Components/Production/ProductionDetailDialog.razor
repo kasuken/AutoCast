@@ -3,6 +3,7 @@
 @inject IProductionService ProductionService
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
 
 <MudDialog Class="glass-panel" Style="background: #0B101D !important; border: 1px solid rgba(0, 180, 250, 0.3) !important; max-width: 960px;">
     <TitleContent>
@@ -18,8 +19,24 @@
                     </MudChip>
                 }
             </div>
-            <div class="font-mono text-muted" style="font-size: 0.75rem;">
-                ID: @Production.Id.ToString()[..8]
+            <div class="d-flex align-center gap-3">
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Outlined"
+                           Color="Color.Info"
+                           StartIcon="@Icons.Material.Filled.Science"
+                           OnClick="@(() => Navigation.NavigateTo($"/productions/{Production.Id}/content"))">
+                    Research &amp; Script
+                </MudButton>
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Outlined"
+                           Color="Color.Info"
+                           StartIcon="@Icons.Material.Filled.FolderZip"
+                           OnClick="@(() => Navigation.NavigateTo($"/assets?productionId={Production.Id}"))">
+                    Assets
+                </MudButton>
+                <div class="font-mono text-muted" style="font-size: 0.75rem;">
+                    ID: @Production.Id.ToString()[..8]
+                </div>
             </div>
         </div>
     </TitleContent>

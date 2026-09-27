@@ -107,7 +107,13 @@ public sealed record ProviderFailure
         return new ProviderFailure(
             category,
             DomainGuard.RequiredText(providerName, nameof(providerName), 128),
-            DomainGuard.RequiredText(message, nameof(message), 4096),
+            // Every ProviderFailure message is routed through the shared SecretRedactor here - the
+            // single choke point every adapter's ProviderFailure.Create call passes through - so a
+            // credential- or token-shaped substring an adapter failed to strip out itself (e.g. one
+            // echoed back into an upstream error response body) still cannot reach this failure's
+            // Message, and therefore cannot reach logs, trace attributes, or persisted
+            // WorkflowStep/WorkflowExecution failure reasons downstream (TASK-OBS-06, NFR-SEC-01/02).
+            DomainGuard.RequiredText(SecretRedactor.Redact(message), nameof(message), 4096),
             correlationId,
             DomainGuard.Utc(occurredAtUtc, nameof(occurredAtUtc)),
             retryAfter);

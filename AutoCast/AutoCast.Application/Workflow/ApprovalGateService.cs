@@ -103,9 +103,15 @@ public sealed class ApprovalGateService : IApprovalGateService
         string actorUserId,
         string decisionIdempotencyKey,
         string? reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isRegenerationRequest = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(decisionIdempotencyKey);
+        if (isRegenerationRequest && approved)
+        {
+            throw new ArgumentException(
+                "A regeneration request is a rejection; it cannot be combined with an approval.", nameof(isRegenerationRequest));
+        }
 
         var production = await LoadProductionAsync(workflowExecutionId, cancellationToken).ConfigureAwait(false);
         await ProductionOwnershipGuard.EnsureOwnerAsync(_channelRepository, production, actorUserId, cancellationToken)
@@ -120,7 +126,9 @@ public sealed class ApprovalGateService : IApprovalGateService
         var approvalId = production.PendingApprovalId!.Value;
         var timestamp = _timeProvider.GetUtcNow();
         var decision = approved ? ApprovalDecision.Approved : ApprovalDecision.Rejected;
-        var decisionReason = approved ? reason : reason ?? $"Rejected by user {actorUserId}.";
+        var decisionReason = isRegenerationRequest
+            ? RegenerationRequest.FormatReason(reason)
+            : approved ? reason : reason ?? $"Rejected by user {actorUserId}.";
 
         try
         {

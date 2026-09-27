@@ -48,7 +48,15 @@ public static class ServiceBusServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IWorkflowStageEffect, PlaceholderWorkflowStageEffect>();
+
+        // Scoped, not singleton (TASK-CONTENT-02): WorkflowStepHandlerDispatchEffect routes to
+        // IWorkflowStepHandler implementations (ResearchTopicJob, GenerateScriptJob,
+        // ReviewScriptJob, ...) that depend on the scoped IWorkflowExecutionRepository/
+        // IChannelRepository, for the same reason IWorkflowStepExecutor below is scoped. It
+        // replaces PlaceholderWorkflowStageEffect as the registered IWorkflowStageEffect but keeps
+        // an identical no-op fallback for any step key without a registered handler yet, so a
+        // pipeline stage this epic does not implement (e.g. rendering) is unaffected.
+        services.TryAddScoped<IWorkflowStageEffect, WorkflowStepHandlerDispatchEffect>();
         services.TryAddSingleton(new WorkflowRetryPolicy());
         services.TryAddSingleton<IWorkflowRetryScheduler, HangfireWorkflowRetryScheduler>();
 

@@ -1,0 +1,83 @@
+@namespace AutoCast.Web.Components.Production
+
+<MudDialog Class="glass-panel-accent" Style="background: #0D1424 !important; border: 1px solid rgba(0, 180, 250, 0.3) !important; max-width: 520px;">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icon" Color="@IconColor" />
+            <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">@Title</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-4" Style="color: #94A3B8;">@Prompt</MudText>
+        <MudTextField @bind-Value="@_reason"
+                      Label="Reason"
+                      Placeholder="@ReasonPlaceholder"
+                      Variant="Variant.Outlined"
+                      Lines="3"
+                      Required="@ReasonRequired"
+                      Immediate="true"
+                      HelperText="@(ReasonRequired ? "Required so this decision is auditable." : "Optional, but helps whoever picks this up next.")" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Cancel" Color="Color.Default" Variant="Variant.Text">Cancel</MudButton>
+        <MudButton OnClick="@SubmitAsync"
+                   Color="@ConfirmColor"
+                   Variant="Variant.Filled"
+                   Disabled="@(ReasonRequired && string.IsNullOrWhiteSpace(_reason))"
+                   StartIcon="@Icon">
+            @ConfirmLabel
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
+
+    /// <summary>The dialog's title, e.g. "Reject this version" or "Request regeneration".</summary>
+    [Parameter]
+    public string Title { get; set; } = "Decide";
+
+    /// <summary>A short explanation of what this decision does, shown above the reason field.</summary>
+    [Parameter]
+    public string Prompt { get; set; } = string.Empty;
+
+    /// <summary>Placeholder text for the reason field.</summary>
+    [Parameter]
+    public string ReasonPlaceholder { get; set; } = string.Empty;
+
+    /// <summary>Whether a non-blank reason must be entered before confirming.</summary>
+    [Parameter]
+    public bool ReasonRequired { get; set; } = true;
+
+    /// <summary>The confirm button's label, e.g. "Reject" or "Request regeneration".</summary>
+    [Parameter]
+    public string ConfirmLabel { get; set; } = "Confirm";
+
+    /// <summary>The confirm button's color.</summary>
+    [Parameter]
+    public Color ConfirmColor { get; set; } = Color.Error;
+
+    /// <summary>The icon shown in the title and on the confirm button.</summary>
+    [Parameter]
+    public string Icon { get; set; } = Icons.Material.Filled.Close;
+
+    /// <summary>The title icon's color.</summary>
+    [Parameter]
+    public Color IconColor { get; set; } = Color.Warning;
+
+    private string _reason = string.Empty;
+
+    private void Cancel() => MudDialog?.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        if (ReasonRequired && string.IsNullOrWhiteSpace(_reason))
+        {
+            return;
+        }
+
+        MudDialog?.Close(DialogResult.Ok(_reason.Trim()));
+        await Task.CompletedTask;
+    }
+}

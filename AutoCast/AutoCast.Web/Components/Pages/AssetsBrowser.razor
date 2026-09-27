@@ -1,6 +1,13 @@
 @page "/assets"
 @attribute [Authorize]
+@using System.Security.Claims
+@using AutoCast.Application.Abstractions
+@using AutoCast.Application.Storage
+@using AutoCast.Providers.Common
 @inject IProductionService ProductionService
+@inject IProductionAssetBrowserService AssetBrowserService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ISnackbar Snackbar
 
 <PageTitle>AutoCast &bull; Canonical Storage Assets</PageTitle>
 
@@ -14,108 +21,262 @@
             Assets &amp; Storage Browser
         </MudText>
         <MudText Typo="Typo.body2" Style="color: #94A3B8;">
-            Canonical copies of all generated artifacts stored under <code>/channels/{channelId}/productions/{productionId}/</code> with SHA-256 integrity validation.
+            Canonical copies of all generated artifacts stored under <code>channels/{channelId}/productions/{productionId}/</code> with SHA-256 integrity validation. Only assets belonging to productions you own are ever shown.
         </MudText>
     </div>
 </div>
 
-<MudCard Elevation="0" Class="glass-panel pa-4">
-    <div class="d-flex align-center justify-space-between mb-4">
-        <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC;">
-            Persisted Artifacts (@_allAssets.Count)
-        </MudText>
-
-        <MudTextField @bind-Value="@_searchQuery"
-                      Placeholder="Search by file name or type..."
-                      Adornment="Adornment.Start"
-                      AdornmentIcon="@Icons.Material.Filled.Search"
-                      Variant="Variant.Outlined"
-                      Margin="Margin.Dense"
-                      Class="font-mono"
-                      Style="max-width: 280px;" />
-    </div>
-
-    <MudTable Items="@_filteredAssets" Hover="true" Elevation="0" Class="glass-panel" Style="background: transparent !important;">
-        <HeaderContent>
-            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">CANONICAL FILE</MudTh>
-            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">TYPE</MudTh>
-            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">PRODUCTION</MudTh>
-            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">SIZE</MudTh>
-            <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">SHA-256 CHECKSUM</MudTh>
-            <MudTh Class="font-mono text-caption text-right" Style="color: #94A3B8;">ACTIONS</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="File">
-                <div class="d-flex align-center gap-2">
-                    <MudIcon Icon="@GetAssetIcon(context.Asset.AssetType)" Size="Size.Small" Color="Color.Primary" />
-                    <div>
-                        <div class="font-mono text-body2 fw-bold" style="color: #F8FAFC;">@context.Asset.FileName</div>
-                        <div class="font-mono text-caption" style="color: #64748B; font-size: 0.7rem;">@context.Asset.BlobPath</div>
-                    </div>
-                </div>
-            </MudTd>
-
-            <MudTd DataLabel="Type">
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="font-mono py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
-                    @context.Asset.AssetType
-                </MudChip>
-            </MudTd>
-
-            <MudTd DataLabel="Production">
-                <div class="text-body2" style="color: #CBD5E1; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    @context.ProductionTitle
-                </div>
-            </MudTd>
-
-            <MudTd DataLabel="Size">
-                <span class="font-mono text-caption" style="color: #94A3B8;">
-                    @FormatBytes(context.Asset.FileSizeBytes)
-                </span>
-            </MudTd>
-
-            <MudTd DataLabel="Checksum">
-                <span class="font-mono text-caption" style="color: #64748B; font-size: 0.7rem;">
-                    @context.Asset.Checksum[..18]...
-                </span>
-            </MudTd>
-
-            <MudTd DataLabel="Actions" Class="text-right">
-                <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Color="Color.Default" aria-label="Download Asset" />
-            </MudTd>
-        </RowTemplate>
-    </MudTable>
+<MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+    <MudSelect T="Guid" Label="Production" @bind-Value="_selectedProductionId" @bind-Value:after="LoadAssetsAsync"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 480px;">
+        @foreach (var production in _productions)
+        {
+            <MudSelectItem Value="@production.Id">@production.Title</MudSelectItem>
+        }
+    </MudSelect>
 </MudCard>
 
+@if (_isLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+else if (_notFound)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" Icon="@Icons.Material.Filled.Info">
+        No canonical assets are recorded for this production yet. This demo item has no backing
+        production in storage until the content pipeline actually runs it.
+    </MudAlert>
+}
+else
+{
+    <MudCard Elevation="0" Class="glass-panel pa-4">
+        <div class="d-flex align-center justify-space-between mb-4">
+            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC;">
+                Persisted Artifacts (@_assets.Count)
+            </MudText>
+
+            <MudTextField @bind-Value="@_searchQuery"
+                          Placeholder="Search by file name or kind..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Class="font-mono"
+                          Style="max-width: 280px;" />
+        </div>
+
+        @if (_assets.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">
+                No assets have been generated for this production yet.
+            </MudAlert>
+        }
+        else
+        {
+            <MudTable Items="@FilteredAssets" Hover="true" Elevation="0" Class="glass-panel" Style="background: transparent !important;">
+                <HeaderContent>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">CANONICAL FILE</MudTh>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">KIND</MudTh>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">VERSION</MudTh>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">SIZE</MudTh>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">SHA-256 CHECKSUM</MudTh>
+                    <MudTh Class="font-mono text-caption" Style="color: #94A3B8;">STATUS</MudTh>
+                    <MudTh Class="font-mono text-caption text-right" Style="color: #94A3B8;">ACTIONS</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="File">
+                        <div class="d-flex align-center gap-2">
+                            <MudIcon Icon="@GetAssetIcon(context.Kind)" Size="Size.Small" Color="Color.Primary" />
+                            <div>
+                                <div class="font-mono text-body2 fw-bold" style="color: #F8FAFC;">@context.FileName</div>
+                                <div class="font-mono text-caption" style="color: #64748B; font-size: 0.7rem;">@context.CanonicalPath</div>
+                            </div>
+                        </div>
+                    </MudTd>
+
+                    <MudTd DataLabel="Kind">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="font-mono py-0 px-2" Style="height: 18px; font-size: 0.65rem;">
+                            @context.Kind
+                        </MudChip>
+                    </MudTd>
+
+                    <MudTd DataLabel="Version">
+                        <div class="d-flex align-center gap-1">
+                            <span class="font-mono text-caption">v@(context.VersionNumber)</span>
+                            @if (context.IsSuperseded)
+                            {
+                                <MudTooltip Text="A newer version has replaced this one; kept per the DISC-04 retention window.">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined" Class="py-0 px-1" Style="height: 16px; font-size: 0.6rem;">superseded</MudChip>
+                                </MudTooltip>
+                            }
+                        </div>
+                    </MudTd>
+
+                    <MudTd DataLabel="Size">
+                        <span class="font-mono text-caption" style="color: #94A3B8;">@FormatBytes(context.SizeBytes)</span>
+                    </MudTd>
+
+                    <MudTd DataLabel="Checksum">
+                        <span class="font-mono text-caption" style="color: #64748B; font-size: 0.7rem;">@context.Sha256Checksum[..18]&hellip;</span>
+                    </MudTd>
+
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@StatusColor(context.StorageStatus)" Class="font-mono py-0 px-2" Style="height: 20px; font-size: 0.65rem;">
+                            @StatusLabel(context.StorageStatus)
+                        </MudChip>
+                    </MudTd>
+
+                    <MudTd DataLabel="Actions" Class="text-right">
+                        @if (context.MediaType == "application/json" && context.StorageStatus == ProductionAssetStorageStatus.Available)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Color="Color.Default"
+                                           aria-label="Preview asset" OnClick="@(() => PreviewAsync(context))" />
+                        }
+                        <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small"
+                                       Color="@(context.StorageStatus == ProductionAssetStorageStatus.Available ? Color.Default : Color.Surface)"
+                                       Disabled="@(context.StorageStatus != ProductionAssetStorageStatus.Available)"
+                                       Href="@DownloadUrl(context)"
+                                       aria-label="Download asset" />
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+
+        @if (_previewAsset is not null)
+        {
+            <MudPaper Class="glass-panel pa-4 mt-4" Elevation="0">
+                <div class="d-flex align-center justify-space-between mb-2">
+                    <MudText Typo="Typo.subtitle2" Style="color: #F8FAFC; font-weight: 700;">Preview &bull; @_previewAsset.FileName</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => _previewAsset = null)" />
+                </div>
+                <pre class="font-mono" style="color: #CBD5E1; max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 0.75rem;">@_previewText</pre>
+            </MudPaper>
+        }
+    </MudCard>
+}
+
 @code {
-    private record AssetRow(ProductionAssetModel Asset, string ProductionTitle);
-    private readonly List<AssetRow> _allAssets = [];
+    /// <summary>Optionally preselects a production, e.g. when deep-linked from its detail view as <c>/assets?productionId=...</c>.</summary>
+    [SupplyParameterFromQuery]
+    public Guid? ProductionId { get; set; }
+
+    private IReadOnlyList<ProductionItem> _productions = [];
+    private IReadOnlyList<ProductionAssetSummary> _assets = [];
+    private Guid _selectedProductionId;
+    private string? _currentUserId;
     private string _searchQuery = string.Empty;
+    private bool _isLoading = true;
+    private bool _notFound;
+    private ProductionAssetSummary? _previewAsset;
+    private string? _previewText;
 
     protected override async Task OnInitializedAsync()
     {
-        var prods = await ProductionService.GetProductionsAsync();
-        foreach (var p in prods)
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        _productions = await ProductionService.GetProductionsAsync();
+        if (_productions.Count > 0)
         {
-            foreach (var a in p.Assets)
-            {
-                _allAssets.Add(new AssetRow(a, p.Title));
-            }
+            _selectedProductionId = ProductionId is { } requested && _productions.Any(p => p.Id == requested)
+                ? requested
+                : _productions[0].Id;
+            await LoadAssetsAsync();
+        }
+        else
+        {
+            _isLoading = false;
         }
     }
 
-    private IEnumerable<AssetRow> _filteredAssets => _allAssets
-        .Where(a => string.IsNullOrWhiteSpace(_searchQuery)
-                    || a.Asset.FileName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
-                    || a.Asset.AssetType.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
-                    || a.ProductionTitle.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<ProductionAssetSummary> FilteredAssets => _assets
+        .Where(asset => string.IsNullOrWhiteSpace(_searchQuery)
+                        || asset.FileName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+                        || asset.Kind.ToString().Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
 
-    private string GetAssetIcon(string assetType) => assetType switch
+    private async Task LoadAssetsAsync()
     {
-        "Video" => Icons.Material.Filled.VideoFile,
-        "Audio" => Icons.Material.Filled.AudioFile,
-        "Thumbnail" => Icons.Material.Filled.Image,
-        "Script" => Icons.Material.Filled.Article,
-        "Captions" => Icons.Material.Filled.Subtitles,
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _notFound = false;
+        _previewAsset = null;
+        StateHasChanged();
+
+        try
+        {
+            var options = ProviderCallOptions.Create(TimeSpan.FromSeconds(30));
+            _assets = await AssetBrowserService.ListAssetsAsync(_selectedProductionId, _currentUserId, options, CancellationToken.None);
+        }
+        catch (ProductionNotFoundException)
+        {
+            // Indistinguishable from "owned by someone else": both are shown as the same explicit,
+            // non-alarming empty state (TASK-STORAGE-05).
+            _assets = [];
+            _notFound = true;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task PreviewAsync(ProductionAssetSummary asset)
+    {
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        var options = ProviderCallOptions.Create(TimeSpan.FromSeconds(30));
+        var download = await AssetBrowserService.DownloadAsync(
+            _selectedProductionId, asset.AssetId, _currentUserId, options, CancellationToken.None);
+        try
+        {
+            if (download.Status != ProductionAssetDownloadStatus.Success)
+            {
+                Snackbar.Add(download.Detail ?? "This asset could not be previewed.", Severity.Warning);
+                return;
+            }
+
+            using var reader = new StreamReader(download.Content!);
+            _previewText = await reader.ReadToEndAsync();
+            _previewAsset = asset;
+        }
+        finally
+        {
+            await download.DisposeAsync();
+        }
+    }
+
+    private string DownloadUrl(ProductionAssetSummary asset) => $"/api/assets/{_selectedProductionId}/{asset.AssetId}/download";
+
+    private static Color StatusColor(ProductionAssetStorageStatus status) => status switch
+    {
+        ProductionAssetStorageStatus.Available => Color.Success,
+        ProductionAssetStorageStatus.Missing => Color.Warning,
+        ProductionAssetStorageStatus.ChecksumMismatch => Color.Error,
+        _ => Color.Default
+    };
+
+    private static string StatusLabel(ProductionAssetStorageStatus status) => status switch
+    {
+        ProductionAssetStorageStatus.Available => "available",
+        ProductionAssetStorageStatus.Missing => "missing",
+        ProductionAssetStorageStatus.ChecksumMismatch => "corrupt",
+        _ => "unavailable"
+    };
+
+    private string GetAssetIcon(AutoCast.Domain.Enums.ProductionAssetKind kind) => kind switch
+    {
+        AutoCast.Domain.Enums.ProductionAssetKind.FinalVideo or AutoCast.Domain.Enums.ProductionAssetKind.SceneClip => Icons.Material.Filled.VideoFile,
+        AutoCast.Domain.Enums.ProductionAssetKind.Narration => Icons.Material.Filled.AudioFile,
+        AutoCast.Domain.Enums.ProductionAssetKind.Thumbnail => Icons.Material.Filled.Image,
+        AutoCast.Domain.Enums.ProductionAssetKind.Script => Icons.Material.Filled.Article,
+        AutoCast.Domain.Enums.ProductionAssetKind.Captions => Icons.Material.Filled.Subtitles,
         _ => Icons.Material.Filled.InsertDriveFile
     };
 

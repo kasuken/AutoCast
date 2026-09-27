@@ -76,9 +76,38 @@ public sealed record ScriptReviewRequest
 }
 
 /// <summary>
+/// The inputs required to generate structured publication metadata (title candidates, description,
+/// tags, etc.) from a ready script (TASK-META-03). Chapters are deliberately not requested here -
+/// they are derived later, from the validated final-video duration, by a dedicated stage
+/// (TASK-META-05) - so every <see cref="PublicationMetadataArtifact"/> this call produces always has
+/// an empty <see cref="PublicationMetadataArtifact.Chapters"/> list.
+/// </summary>
+public sealed record MetadataGenerationRequest
+{
+    /// <summary>The production's approved topic, for editorial context.</summary>
+    public required TopicArtifact Topic { get; init; }
+
+    /// <summary>The ready script metadata is generated for.</summary>
+    public required ScriptArtifact Script { get; init; }
+
+    /// <summary>The desired tone of voice for generated copy.</summary>
+    public required string Tone { get; init; }
+
+    /// <summary>Guidance describing the desired call-to-action.</summary>
+    public required string CallToActionGuidance { get; init; }
+
+    /// <summary>The number of title candidates to generate.</summary>
+    public required int TitleCandidateCount { get; init; }
+
+    /// <summary>The metadata version being generated; defaults to the first version.</summary>
+    public int VersionNumber { get; init; } = 1;
+}
+
+/// <summary>
 /// A vendor-neutral contract for large language model operations used to produce the canonical
 /// content artifacts (<see cref="TopicArtifact"/>, <see cref="ScriptArtifact"/>,
-/// <see cref="ScriptReviewArtifact"/>). Implementations adapt a specific LLM vendor.
+/// <see cref="ScriptReviewArtifact"/>, <see cref="PublicationMetadataArtifact"/>). Implementations
+/// adapt a specific LLM vendor.
 /// </summary>
 public interface ILLMProvider
 {
@@ -115,6 +144,19 @@ public interface ILLMProvider
     /// <returns>An outcome containing the resulting <see cref="ScriptReviewArtifact"/>, or a failure.</returns>
     Task<ProviderOutcome<ScriptReviewArtifact>> ReviewScriptAsync(
         ScriptReviewRequest request,
+        ProviderCallOptions options,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Generates structured publication metadata (title candidates, description, tags, hashtags,
+    /// playlist suggestion, thumbnail prompt, pinned comment, short/social text) for a ready script.
+    /// </summary>
+    /// <param name="request">The topic, script, and stylistic guidance for the metadata.</param>
+    /// <param name="options">The call timeout and correlation identifier.</param>
+    /// <param name="cancellationToken">A token to cancel the call.</param>
+    /// <returns>An outcome containing the generated <see cref="PublicationMetadataArtifact"/>, or a failure.</returns>
+    Task<ProviderOutcome<PublicationMetadataArtifact>> GenerateMetadataAsync(
+        MetadataGenerationRequest request,
         ProviderCallOptions options,
         CancellationToken cancellationToken);
 }

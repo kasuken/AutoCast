@@ -37,6 +37,16 @@ public sealed class ChannelProfile
         Id = Guid.NewGuid();
         ChannelId = channelId;
         Apply(settings);
+
+        // DISC-03 defaults for a newly created channel: Script and Video gates are on (the most
+        // expensive stages to redo), Topic and Metadata are off (cheap to fix/regenerate, reviewed
+        // indirectly elsewhere). These are only the *initial* values - every gate stays individually
+        // togglable afterwards via SetGateEnabled, independent of ApprovalMode - so they are set once
+        // here rather than in Apply/Update, which Update(...) also calls for unrelated profile edits.
+        ScriptApprovalGateEnabled = true;
+        VideoApprovalGateEnabled = true;
+        TopicApprovalGateEnabled = false;
+        MetadataApprovalGateEnabled = false;
     }
 
     public Guid Id { get; private set; }
@@ -54,6 +64,18 @@ public sealed class ChannelProfile
     public string CallToAction { get; private set; } = null!;
     public ApprovalMode ApprovalMode { get; private set; }
 
+    /// <summary>Whether the <see cref="ApprovalGate.Topic"/> gate pauses production in Review Mode (DISC-03).</summary>
+    public bool TopicApprovalGateEnabled { get; private set; }
+
+    /// <summary>Whether the <see cref="ApprovalGate.Script"/> gate pauses production in Review Mode (DISC-03).</summary>
+    public bool ScriptApprovalGateEnabled { get; private set; }
+
+    /// <summary>Whether the <see cref="ApprovalGate.Video"/> gate pauses production in Review Mode (DISC-03).</summary>
+    public bool VideoApprovalGateEnabled { get; private set; }
+
+    /// <summary>Whether the <see cref="ApprovalGate.Metadata"/> gate pauses production in Review Mode (DISC-03).</summary>
+    public bool MetadataApprovalGateEnabled { get; private set; }
+
     private List<string> ContentTypes { get; set; } = [];
     private List<string> SourceRequirements { get; set; } = [];
 
@@ -63,6 +85,47 @@ public sealed class ChannelProfile
     internal void Update(ChannelProfileSettings settings)
     {
         Apply(settings);
+    }
+
+    /// <summary>
+    /// Returns whether the given <see cref="ApprovalGate"/> is currently enabled for this channel
+    /// (TASK-APPROVAL-01). This is only meaningful in <see cref="ApprovalMode.ReviewMode"/>: per
+    /// DISC-03, <see cref="ApprovalMode.FullAuto"/> ignores every gate's on/off value.
+    /// </summary>
+    public bool IsGateEnabled(ApprovalGate gate) => gate switch
+    {
+        ApprovalGate.Topic => TopicApprovalGateEnabled,
+        ApprovalGate.Script => ScriptApprovalGateEnabled,
+        ApprovalGate.Video => VideoApprovalGateEnabled,
+        ApprovalGate.Metadata => MetadataApprovalGateEnabled,
+        _ => throw new ArgumentOutOfRangeException(nameof(gate))
+    };
+
+    /// <summary>
+    /// Individually toggles one gate's on/off value (TASK-APPROVAL-01, DISC-03). Every gate remains
+    /// independently togglable regardless of <see cref="ApprovalMode"/>; switching to
+    /// <see cref="ApprovalMode.FullAuto"/> does not need to also clear these flags; they are simply
+    /// ignored until the channel switches back to <see cref="ApprovalMode.ReviewMode"/>.
+    /// </summary>
+    internal void SetGateEnabled(ApprovalGate gate, bool enabled)
+    {
+        switch (gate)
+        {
+            case ApprovalGate.Topic:
+                TopicApprovalGateEnabled = enabled;
+                break;
+            case ApprovalGate.Script:
+                ScriptApprovalGateEnabled = enabled;
+                break;
+            case ApprovalGate.Video:
+                VideoApprovalGateEnabled = enabled;
+                break;
+            case ApprovalGate.Metadata:
+                MetadataApprovalGateEnabled = enabled;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(gate));
+        }
     }
 
     private void Apply(ChannelProfileSettings settings)

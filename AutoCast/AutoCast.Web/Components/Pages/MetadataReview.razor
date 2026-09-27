@@ -1,0 +1,367 @@
+@page "/metadata-review"
+@attribute [Authorize]
+@using System.Security.Claims
+@using AutoCast.Application.Abstractions
+@using AutoCast.Application.Metadata
+@inject IProductionService ProductionService
+@inject IThumbnailSelectionService ThumbnailSelectionService
+@inject IMetadataReviewService MetadataReviewService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ISnackbar Snackbar
+
+<PageTitle>AutoCast &bull; Metadata &amp; Thumbnails</PageTitle>
+
+<div class="d-flex flex-column flex-md-row align-start align-md-center justify-space-between gap-4 mb-6">
+    <div>
+        <div class="d-flex align-center gap-2 mb-1">
+            <span class="badge-pipeline">PUBLICATION METADATA</span>
+            <span class="font-mono text-caption" style="color: var(--autocast-cyan);">THUMBNAILS &bull; TITLES &bull; CHAPTERS &bull; CAPTIONS</span>
+        </div>
+        <MudText Typo="Typo.h4" HtmlTag="h1" Style="font-weight: 800; color: #F8FAFC;">
+            Metadata &amp; Thumbnail Review
+        </MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;">
+            Review generated thumbnail candidates and publication metadata, pick a title and thumbnail, and edit fields before upload. Only productions belonging to your channel are ever shown.
+        </MudText>
+    </div>
+</div>
+
+<MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+    <MudSelect T="Guid" Label="Production" @bind-Value="_selectedProductionId" @bind-Value:after="LoadAsync"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 480px;">
+        @foreach (var production in _productions)
+        {
+            <MudSelectItem Value="@production.Id">@production.Title</MudSelectItem>
+        }
+    </MudSelect>
+</MudCard>
+
+@if (_isLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+else if (_notFound)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4" Icon="@Icons.Material.Filled.Info">
+        No metadata review is available for this production yet.
+    </MudAlert>
+}
+else
+{
+    <!-- Thumbnails -->
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
+            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #F8FAFC;">
+                Thumbnail Candidates @(_thumbnail is not null ? $"(v{_thumbnail.VersionNumber})" : "")
+            </MudText>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="@_isRegeneratingThumbnails" OnClick="RegenerateThumbnailsAsync" Class="rounded-lg">
+                Regenerate Thumbnails
+            </MudButton>
+        </div>
+
+        @if (_thumbnail is null)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">No thumbnails have been generated yet.</MudAlert>
+        }
+        else
+        {
+            <MudGrid Spacing="3">
+                @foreach (var candidate in _thumbnail.Candidates)
+                {
+                    <MudItem xs="12" sm="6" md="4">
+                        <MudCard Elevation="0" Class="p-3 rounded-lg h-100" Style="@($"background: rgba(15, 22, 38, 0.7); border: 1px solid {(candidate.CandidateId == _thumbnail.SelectedCandidateId ? "var(--autocast-cyan)" : "var(--autocast-border)")};")">
+                            @if (!string.IsNullOrEmpty(candidate.PreviewUrl))
+                            {
+                                <img src="@candidate.PreviewUrl" alt="Thumbnail candidate" style="width: 100%; border-radius: 6px; margin-bottom: 8px; aspect-ratio: 16/9; object-fit: cover;" />
+                            }
+                            else
+                            {
+                                <div class="d-flex align-center justify-center rounded mb-2" style="height: 90px; background: rgba(255,255,255,0.03); border: 1px dashed var(--autocast-border);">
+                                    <MudIcon Icon="@Icons.Material.Filled.HourglassEmpty" />
+                                </div>
+                            }
+                            <div class="d-flex align-center justify-space-between">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@ThumbnailStatusColor(candidate.Status)" Class="font-mono py-0 px-2" Style="height: 20px; font-size: 0.65rem;">
+                                    @candidate.Status
+                                </MudChip>
+                                @if (candidate.CandidateId == _thumbnail.SelectedCandidateId)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                                }
+                                else if (candidate.Status == AutoCast.Domain.Enums.ThumbnailCandidateStatus.Ready)
+                                {
+                                    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
+                                               OnClick="@(() => SelectThumbnailAsync(candidate.CandidateId))">
+                                        Select
+                                    </MudButton>
+                                }
+                            </div>
+                        </MudCard>
+                    </MudItem>
+                }
+            </MudGrid>
+        }
+    </MudCard>
+
+    <!-- Titles -->
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight: 700; color: #F8FAFC;">
+            Title Candidates @(_metadata is not null ? $"(v{_metadata.VersionNumber})" : "")
+        </MudText>
+
+        @if (_metadata is null)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">No publication metadata has been generated yet.</MudAlert>
+        }
+        else
+        {
+            @foreach (var title in _metadata.TitleCandidates)
+            {
+                <div class="d-flex align-center justify-space-between p-2 mb-2 rounded" style="background: rgba(15, 22, 38, 0.7); border: 1px solid @(title.IsSelected ? "var(--autocast-cyan)" : "var(--autocast-border)");">
+                    <div>
+                        <div style="color: #F8FAFC;">@title.Title</div>
+                        <span class="font-mono text-caption" style="color: #64748B;">@title.Style</span>
+                    </div>
+                    @if (title.IsSelected)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">Selected</MudChip>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" OnClick="@(() => SelectTitleAsync(title.Id))">
+                            Select
+                        </MudButton>
+                    }
+                </div>
+            }
+
+            <!-- Metadata fields -->
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle2" Class="mb-2" Style="font-weight: 700; color: #F8FAFC;">Edit Metadata</MudText>
+            <MudTextField T="string" Label="Description" @bind-Value="_editDescription" Lines="4" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" MaxLength="5000" />
+            <MudTextField T="string" Label="Short description" @bind-Value="_editShortDescription" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" MaxLength="1000" />
+            <MudTextField T="string" Label="Tags (comma separated)" @bind-Value="_editTags" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+            <MudTextField T="string" Label="Hashtags (comma separated)" @bind-Value="_editHashtags" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+            <MudTextField T="string" Label="Social promotion text" @bind-Value="_editSocialText" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save"
+                       Disabled="@_isSavingMetadata" OnClick="SaveMetadataAsync" Class="rounded-lg font-weight-bold">
+                Save Metadata
+            </MudButton>
+        }
+    </MudCard>
+
+    <!-- Chapters -->
+    <MudCard Elevation="0" Class="glass-panel pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight: 700; color: #F8FAFC;">Chapters</MudText>
+        @if (_metadata is null || _metadata.Chapters.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">No chapters have been derived yet (requires a validated final video).</MudAlert>
+        }
+        else
+        {
+            @foreach (var chapter in _metadata.Chapters)
+            {
+                <div class="d-flex align-center gap-3 text-caption font-mono" style="color: #94A3B8;">
+                    <span>@FormatTimestamp(chapter.StartSeconds)</span>
+                    <span style="color: #F8FAFC;">@chapter.Title</span>
+                </div>
+            }
+        }
+    </MudCard>
+
+    <!-- Captions -->
+    <MudCard Elevation="0" Class="glass-panel pa-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight: 700; color: #F8FAFC;">Captions</MudText>
+        @if (_captions is null || !_captions.Exists)
+        {
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">Captions have not been generated yet for the current script version.</MudAlert>
+        }
+        else
+        {
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                <span style="color: #F8FAFC;">Captions ready for script version @_captions.ScriptVersionNumber.</span>
+                <MudLink Href="@_captions.DownloadUrl" Target="_blank">Download</MudLink>
+            </div>
+        }
+    </MudCard>
+}
+
+@code {
+    private IReadOnlyList<ProductionItem> _productions = [];
+    private Guid _selectedProductionId;
+    private string? _currentUserId;
+    private bool _isLoading = true;
+    private bool _notFound;
+    private bool _isRegeneratingThumbnails;
+    private bool _isSavingMetadata;
+
+    private ThumbnailVersionSnapshot? _thumbnail;
+    private PublicationMetadataSnapshot? _metadata;
+    private CaptionsStatusSnapshot? _captions;
+
+    private string _editDescription = "";
+    private string _editShortDescription = "";
+    private string _editTags = "";
+    private string _editHashtags = "";
+    private string _editSocialText = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        _productions = await ProductionService.GetProductionsAsync();
+        if (_productions.Count > 0)
+        {
+            _selectedProductionId = _productions[0].Id;
+            await LoadAsync();
+        }
+        else
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _notFound = false;
+        StateHasChanged();
+
+        try
+        {
+            var review = await MetadataReviewService.GetReviewAsync(_selectedProductionId, _currentUserId, CancellationToken.None);
+            _metadata = review.Metadata;
+            _captions = review.Captions;
+            _thumbnail = await ThumbnailSelectionService.GetLatestThumbnailAsync(_selectedProductionId, _currentUserId, CancellationToken.None);
+            PopulateEditFields();
+        }
+        catch (ProductionNotFoundException)
+        {
+            _metadata = null;
+            _captions = null;
+            _thumbnail = null;
+            _notFound = true;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void PopulateEditFields()
+    {
+        _editDescription = _metadata?.Description ?? "";
+        _editShortDescription = _metadata?.ShortDescription ?? "";
+        _editTags = _metadata is null ? "" : string.Join(", ", _metadata.Tags);
+        _editHashtags = _metadata is null ? "" : string.Join(", ", _metadata.Hashtags);
+        _editSocialText = _metadata?.SocialPromotionText ?? "";
+    }
+
+    private async Task SelectThumbnailAsync(Guid candidateId)
+    {
+        if (_currentUserId is null || _thumbnail is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _thumbnail = await ThumbnailSelectionService.SelectCandidateAsync(
+                _selectedProductionId, _thumbnail.ThumbnailId, candidateId, _currentUserId, CancellationToken.None);
+            Snackbar.Add("Thumbnail candidate selected.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not select thumbnail: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task RegenerateThumbnailsAsync()
+    {
+        if (_currentUserId is null)
+        {
+            return;
+        }
+
+        _isRegeneratingThumbnails = true;
+        try
+        {
+            _thumbnail = await ThumbnailSelectionService.RegenerateThumbnailsAsync(_selectedProductionId, _currentUserId, CancellationToken.None);
+            Snackbar.Add("New thumbnail candidates generated.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not regenerate thumbnails: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isRegeneratingThumbnails = false;
+        }
+    }
+
+    private async Task SelectTitleAsync(Guid titleCandidateId)
+    {
+        if (_currentUserId is null || _metadata is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _metadata = await MetadataReviewService.SelectTitleAsync(
+                _selectedProductionId, _metadata.MetadataId, titleCandidateId, _currentUserId, CancellationToken.None);
+            Snackbar.Add("Title selected.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not select title: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveMetadataAsync()
+    {
+        if (_currentUserId is null || _metadata is null)
+        {
+            return;
+        }
+
+        _isSavingMetadata = true;
+        try
+        {
+            var tags = _editTags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var hashtags = _editHashtags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            _metadata = await MetadataReviewService.UpdateMetadataAsync(
+                _selectedProductionId, _metadata.MetadataId, _editDescription, tags, hashtags,
+                _editShortDescription, string.IsNullOrWhiteSpace(_editSocialText) ? null : _editSocialText,
+                _currentUserId, CancellationToken.None);
+            PopulateEditFields();
+            Snackbar.Add($"Metadata saved as version {_metadata.VersionNumber}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save metadata: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSavingMetadata = false;
+        }
+    }
+
+    private static Color ThumbnailStatusColor(AutoCast.Domain.Enums.ThumbnailCandidateStatus status) => status switch
+    {
+        AutoCast.Domain.Enums.ThumbnailCandidateStatus.Ready => Color.Info,
+        AutoCast.Domain.Enums.ThumbnailCandidateStatus.Selected => Color.Success,
+        AutoCast.Domain.Enums.ThumbnailCandidateStatus.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    private static string FormatTimestamp(int totalSeconds) => TimeSpan.FromSeconds(totalSeconds).ToString(@"mm\:ss");
+}

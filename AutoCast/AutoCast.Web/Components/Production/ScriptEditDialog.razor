@@ -1,0 +1,74 @@
+@namespace AutoCast.Web.Components.Production
+@using AutoCast.Web.Models
+
+<MudDialog Class="glass-panel-accent" Style="background: #0D1424 !important; border: 1px solid rgba(0, 180, 250, 0.3) !important; max-width: 700px;">
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.Edit" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Edit script</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-4" Style="color: #94A3B8;">
+            Saving creates a new, additive script version - the version you started from is kept unchanged.
+        </MudText>
+
+        <MudTextField @bind-Value="_edit.Hook" Label="Hook" Variant="Variant.Outlined" Lines="2" Class="mb-3" />
+        <MudTextField @bind-Value="_edit.Intro" Label="Intro" Variant="Variant.Outlined" Lines="2" Class="mb-3" />
+
+        @foreach (var section in _edit.Sections)
+        {
+            <MudPaper Class="pa-3 mb-3" Elevation="0" Style="background: rgba(255,255,255,0.03);">
+                <MudText Typo="Typo.caption" Style="color: #64748B;">Section @section.Order</MudText>
+                <MudTextField @bind-Value="section.Title" Label="Title" Variant="Variant.Outlined" Class="mb-2" />
+                <MudTextField @bind-Value="section.Narration" Label="Narration" Variant="Variant.Outlined" Lines="3" Class="mb-2" />
+                <MudTextField @bind-Value="section.VisualDirection" Label="Visual direction" Variant="Variant.Outlined" Lines="2" />
+            </MudPaper>
+        }
+
+        <MudTextField @bind-Value="_edit.Conclusion" Label="Conclusion" Variant="Variant.Outlined" Lines="2" Class="mb-3" />
+        <MudTextField @bind-Value="_edit.CallToAction" Label="Call to action" Variant="Variant.Outlined" Lines="1" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Cancel" Color="Color.Default" Variant="Variant.Text">Cancel</MudButton>
+        <MudButton OnClick="@Submit" Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Save">
+            Create new version
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter]
+    public ScriptEditModel Edit { get; set; } = new();
+
+    private ScriptEditModel _edit = new();
+
+    protected override void OnParametersSet()
+    {
+        // Deep-copy so editing in the dialog never mutates the parent page's already-loaded model
+        // before the user actually saves.
+        _edit = new ScriptEditModel
+        {
+            Hook = Edit.Hook,
+            Intro = Edit.Intro,
+            Conclusion = Edit.Conclusion,
+            CallToAction = Edit.CallToAction,
+            Sections = Edit.Sections
+                .Select(section => new ScriptSectionEditModel
+                {
+                    Order = section.Order,
+                    Title = section.Title,
+                    Narration = section.Narration,
+                    VisualDirection = section.VisualDirection
+                })
+                .ToList()
+        };
+    }
+
+    private void Cancel() => MudDialog?.Cancel();
+
+    private void Submit() => MudDialog?.Close(DialogResult.Ok(_edit));
+}

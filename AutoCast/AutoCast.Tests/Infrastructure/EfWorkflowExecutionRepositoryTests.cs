@@ -133,6 +133,90 @@ public sealed class EfWorkflowExecutionRepositoryTests(PostgreSqlFixture fixture
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task FindByProductionIdAsync_round_trips_video_renders_thumbnails_and_metadata_after_a_simulated_restart()
+    {
+        // TASK-APPROVAL-04: the Approval Queue's gate context (video validation findings, title
+        // candidates) reads these navigations through this same repository method, so they must
+        // be loaded here exactly like every other collection this method already round-trips.
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        Guid productionId;
+        int renderVersion;
+        int thumbnailVersion;
+        int metadataVersion;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var context = seedScope.ServiceProvider.GetRequiredService<AutoCastDbContext>();
+            await context.Database.MigrateAsync();
+
+            var user = new TestIdentityUserBuilder().Build();
+            context.Users.Add(user);
+            await context.SaveChangesAsync();
+
+            var channel = DomainTestData.CreateChannel(user.Id);
+            var seedProduction = CreateProduction(channel, DomainTestData.At(0));
+
+            var script = seedProduction.AddScript(
+                "Hook.", "Intro.", [new ScriptSectionDraft(1, "Section", "Narration.", "Visual.")],
+                "Conclusion.", "Subscribe.", DomainTestData.At(1));
+            var section = script.Sections.Single();
+
+            var render = seedProduction.AddVideoRender("RunPod-Wan2.2", DomainTestData.At(2));
+            var scene = seedProduction.AddSceneBrief(render.Id, script.Id, section.Id, 1, 6, "Prompt", DomainTestData.At(3));
+            var clipAsset = seedProduction.AddAsset(
+                ProductionAssetKind.SceneClip, $"scenes/{scene.Id:D}.mp4", "video/mp4", 10, new string('a', 64),
+                null, render.VersionNumber, null, scene.Id, DomainTestData.At(4));
+            seedProduction.AttachSceneClip(render.Id, scene.Id, clipAsset.Id, DomainTestData.At(5));
+            var finalVideoAsset = seedProduction.AddAsset(
+                ProductionAssetKind.FinalVideo, "video.mp4", "video/mp4", 100, new string('b', 64),
+                null, render.VersionNumber, null, null, DomainTestData.At(6));
+            seedProduction.CompleteVideoRender(render.Id, finalVideoAsset.Id, DomainTestData.At(7));
+            seedProduction.RecordVideoValidation(
+                render.Id, isValid: false,
+                [new VideoValidationFindingDraft(VideoValidationFindingKind.NoAudio, "The final video has no audio track.", null)],
+                DomainTestData.At(8));
+
+            var thumbnail = seedProduction.AddThumbnail("A prompt.", DomainTestData.At(9));
+            seedProduction.AddThumbnailCandidate(thumbnail.Id, "A candidate prompt.", DomainTestData.At(10));
+
+            var metadata = seedProduction.AddPublicationMetadata(
+                "Description", ["tag"], ["#tag"], "prompt", null, null, "short", null, DomainTestData.At(11));
+            var titleCandidate = seedProduction.AddTitleCandidate(metadata.Id, "Title A", "curiosity", DomainTestData.At(12));
+            seedProduction.SelectTitleCandidate(metadata.Id, titleCandidate.Id, DomainTestData.At(13));
+            seedProduction.AddMetadataChapter(metadata.Id, 1, 0, "Intro", DomainTestData.At(14));
+
+            context.Channels.Add(channel);
+            await context.SaveChangesAsync();
+
+            productionId = seedProduction.Id;
+            renderVersion = render.VersionNumber;
+            thumbnailVersion = thumbnail.VersionNumber;
+            metadataVersion = metadata.VersionNumber;
+        }
+
+        await using var readScope = factory.Services.CreateAsyncScope();
+        var repository = readScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var production = await repository.FindByProductionIdAsync(productionId, CancellationToken.None);
+
+        Assert.NotNull(production);
+
+        var reloadedRender = Assert.Single(production.VideoRenders, r => r.VersionNumber == renderVersion);
+        Assert.Single(reloadedRender.Scenes);
+        var validationFinding = Assert.Single(reloadedRender.ValidationFindings);
+        Assert.Equal(VideoValidationFindingKind.NoAudio, validationFinding.Kind);
+
+        var reloadedThumbnail = Assert.Single(production.Thumbnails, t => t.VersionNumber == thumbnailVersion);
+        Assert.Single(reloadedThumbnail.Candidates);
+
+        var reloadedMetadata = Assert.Single(production.PublicationMetadataVersions, m => m.VersionNumber == metadataVersion);
+        Assert.Single(reloadedMetadata.TitleCandidates);
+        Assert.NotNull(reloadedMetadata.SelectedTitleCandidateId);
+        Assert.Single(reloadedMetadata.Chapters);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task FindByWorkflowExecutionIdAsync_resolves_the_owning_production_aggregate()
     {
         await using var database = await fixture.CreateIsolatedDatabaseAsync();

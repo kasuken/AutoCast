@@ -119,6 +119,135 @@ public class ProductionService : IProductionService
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<PendingApprovalModel>> GetPendingApprovalsAsync(
+        string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var channel = await _channelRepository.FindByOwnerAsync(actorUserId, cancellationToken).ConfigureAwait(false);
+        if (channel is null)
+        {
+            return [];
+        }
+
+        var pausedProductionIds = channel.Productions
+            .Where(candidate => candidate.State == Domain.Enums.ProductionState.WaitingForApproval)
+            .Select(candidate => candidate.Id)
+            .ToArray();
+
+        var models = new List<PendingApprovalModel>(pausedProductionIds.Length);
+        foreach (var productionId in pausedProductionIds)
+        {
+            // Reload each paused production through the workflow-execution repository (rather than
+            // the shallow Production row Channel.Productions gave us) for its full graph - scripts,
+            // reviews and findings, video renders and validation findings, and approvals - the same
+            // deep load every other real (non-prototype) read in this class already relies on.
+            var production = await _workflowExecutionRepository
+                .FindByProductionIdAsync(productionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (production is null || production.PendingApprovalId is not { } pendingApprovalId)
+            {
+                continue;
+            }
+
+            var approval = production.Approvals.SingleOrDefault(candidate => candidate.Id == pendingApprovalId);
+            if (approval is null)
+            {
+                continue;
+            }
+
+            models.Add(BuildPendingApprovalModel(production, approval));
+        }
+
+        return models.OrderBy(model => model.RequestedAtUtc).ToList();
+    }
+
+    private static PendingApprovalModel BuildPendingApprovalModel(DomainProduction production, Domain.Productions.Approval approval)
+    {
+        var pendingStepId = production.PendingApprovalWorkflowStepId;
+        var execution = production.WorkflowExecutions
+            .SingleOrDefault(candidate => candidate.Steps.Any(step => step.Id == pendingStepId));
+        var step = execution?.Steps.SingleOrDefault(candidate => candidate.Id == pendingStepId);
+
+        var (whyNeeded, findings, scriptHook) = approval.Gate switch
+        {
+            Domain.Enums.ApprovalGate.Script => DescribeScriptGate(production, approval),
+            Domain.Enums.ApprovalGate.Video => DescribeVideoGate(production, approval),
+            Domain.Enums.ApprovalGate.Metadata => DescribeMetadataGate(production, approval),
+            _ => ("The Topic gate is enabled for this channel; the idea must be approved before research begins.",
+                (IReadOnlyList<ApprovalContextFinding>)[], null),
+        };
+
+        return new PendingApprovalModel
+        {
+            ApprovalId = approval.Id,
+            ProductionId = production.Id,
+            WorkflowExecutionId = execution?.Id ?? Guid.Empty,
+            WorkflowStepId = step?.Id ?? Guid.Empty,
+            ProductionTitle = production.ContentIdea.Topic,
+            Gate = approval.Gate.ToString(),
+            ArtifactVersion = approval.ArtifactVersion,
+            RequestedAtUtc = approval.RequestedAtUtc.UtcDateTime,
+            WhyApprovalIsNeeded = whyNeeded,
+            ContextFindings = findings,
+            ScriptHookPreview = scriptHook
+        };
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeScriptGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Script gate is enabled for this channel; a human must review the script before rendering begins.";
+        var script = production.Scripts.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        if (script is null)
+        {
+            return (whyNeeded, [], null);
+        }
+
+        var latestReview = script.Reviews.OrderByDescending(review => review.ReviewNumber).FirstOrDefault();
+        var findings = latestReview is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : latestReview.FindingEntries
+                .Select(finding => new ApprovalContextFinding(finding.Severity.ToString(), finding.Description))
+                .ToArray();
+
+        return (whyNeeded, findings, script.Hook);
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeVideoGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Video gate is enabled for this channel; a human must review the assembled video before metadata generation begins.";
+        var render = production.VideoRenders.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        var findings = render is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : render.ValidationFindings
+                .Select(finding => new ApprovalContextFinding(finding.Kind.ToString(), finding.Message))
+                .ToArray();
+
+        return (whyNeeded, findings, null);
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeMetadataGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Metadata gate is enabled for this channel; a human must review the generated title, description and tags before upload.";
+        var metadata = production.PublicationMetadataVersions.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        var findings = metadata is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : (IReadOnlyList<ApprovalContextFinding>)
+              [
+                  new ApprovalContextFinding("Description", metadata.Description),
+                  new ApprovalContextFinding(
+                      "Selected title",
+                      metadata.TitleCandidates.SingleOrDefault(candidate => candidate.Id == metadata.SelectedTitleCandidateId)?.Title
+                          ?? "(no title selected)")
+              ];
+
+        return (whyNeeded, findings, null);
+    }
+
+    /// <inheritdoc/>
     public Task<IReadOnlyList<ProviderHealth>> GetProviderHealthAsync(CancellationToken cancellationToken = default)
     {
         lock (_lock)
@@ -370,7 +499,8 @@ public class ProductionService : IProductionService
         bool approved,
         string actorUserId,
         string? reason = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isRegenerationRequest = false)
     {
         try
         {
@@ -379,13 +509,16 @@ public class ProductionService : IProductionService
             // recognized as a duplicate rather than applied twice (EPIC-WF TASK-WF-08).
             var decisionIdempotencyKey = $"{stepId:N}:{approved}";
             var result = await _approvalGateService
-                .RecordDecisionAsync(workflowExecutionId, stepId, approved, actorUserId, decisionIdempotencyKey, reason, cancellationToken)
+                .RecordDecisionAsync(
+                    workflowExecutionId, stepId, approved, actorUserId, decisionIdempotencyKey, reason, cancellationToken,
+                    isRegenerationRequest)
                 .ConfigureAwait(false);
 
             return result.Outcome switch
             {
                 ApprovalDecisionOutcome.Approved => new WorkflowStepActionResult(true, "The step was approved and resumed."),
-                ApprovalDecisionOutcome.Rejected => new WorkflowStepActionResult(true, "The step was rejected and marked failed."),
+                ApprovalDecisionOutcome.Rejected => new WorkflowStepActionResult(
+                    true, isRegenerationRequest ? "Regeneration was requested; the step was marked failed." : "The step was rejected and marked failed."),
                 _ => new WorkflowStepActionResult(
                     false,
                     "This step is no longer waiting for approval; it may already have been decided, retried, or cancelled."),
@@ -393,13 +526,203 @@ public class ProductionService : IProductionService
         }
         catch (UnauthorizedAccessException)
         {
-            return new WorkflowStepActionResult(false, "You are not authorized to decide on this step.");
+            // Matches ChannelService.LoadAuthorizedChannelAsync's indistinguishable pattern
+            // (TASK-APPROVAL-02): a wrong actor and a step that simply doesn't exist must not be
+            // told apart, or an unauthorized caller could probe for which step/execution ids are
+            // real by comparing messages.
+            return NotFoundOrNotAuthorizedResult;
+        }
+        catch (InvalidOperationException)
+        {
+            return NotFoundOrNotAuthorizedResult;
+        }
+    }
+
+    private static readonly WorkflowStepActionResult NotFoundOrNotAuthorizedResult = new(
+        false, "This step does not exist or you are not authorized to decide on it.");
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ResearchDocumentModel>> GetResearchDocumentsAsync(
+        Guid productionId, string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var production = await _workflowExecutionRepository
+            .FindByProductionIdAsync(productionId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The requested production was not found.");
+
+        await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+        return production.ResearchDocuments
+            .OrderByDescending(document => document.VersionNumber)
+            .Select(MapResearchDocument)
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ScriptVersionModel>> GetScriptVersionsAsync(
+        Guid productionId, string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var production = await _workflowExecutionRepository
+            .FindByProductionIdAsync(productionId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The requested production was not found.");
+
+        await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+        return production.Scripts
+            .OrderByDescending(script => script.VersionNumber)
+            .Select(MapScriptVersion)
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<ScriptRevisionResult> CreateScriptRevisionAsync(
+        Guid productionId, string actorUserId, ScriptEditModel edit, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+        ArgumentNullException.ThrowIfNull(edit);
+
+        DomainProduction production;
+        try
+        {
+            production = await _workflowExecutionRepository
+                .FindByProductionIdAsync(productionId, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The requested production was not found.");
+
+            await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
+
+            var previousVersionNumber = production.Scripts
+                .Select(existing => existing.VersionNumber)
+                .DefaultIfEmpty(0)
+                .Max();
+
+            var sections = edit.Sections
+                .OrderBy(section => section.Order)
+                .Select(section => new Domain.Productions.ScriptSectionDraft(
+                    section.Order, section.Title, section.Narration, section.VisualDirection));
+            var now = DateTimeOffset.UtcNow;
+            var script = production.AddScript(edit.Hook, edit.Intro, sections, edit.Conclusion, edit.CallToAction, now);
+
+            // TASK-APPROVAL-03: this edit supersedes the previous script version. A pending or
+            // already-granted Script-gate approval for that prior version must not be able to
+            // unblock this new one - a safe no-op when no such approval exists (for example, a
+            // channel with the Script gate off, or an edit to the very first script version).
+            if (previousVersionNumber > 0)
+            {
+                production.InvalidateApprovals(
+                    Domain.Enums.ApprovalGate.Script,
+                    previousVersionNumber,
+                    actorUserId,
+                    "Superseded by a manually edited script revision.",
+                    now);
+            }
+
+            await _workflowExecutionRepository.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return new ScriptRevisionResult(true, $"Created script version {script.VersionNumber}.", script.VersionNumber);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new ScriptRevisionResult(false, "You are not authorized to edit this production's script.");
+        }
+        catch (Domain.Common.DomainRuleViolationException ex)
+        {
+            return new ScriptRevisionResult(false, $"The edited script is invalid: {ex.Message}");
         }
         catch (InvalidOperationException ex)
         {
-            return new WorkflowStepActionResult(false, ex.Message);
+            return new ScriptRevisionResult(false, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return new ScriptRevisionResult(false, $"The edited script is invalid: {ex.Message}");
+        }
+        catch (ConcurrencyConflictException)
+        {
+            return new ScriptRevisionResult(
+                false, "This production was changed by another request while editing. Refresh and try again.");
         }
     }
+
+    private static ResearchDocumentModel MapResearchDocument(Domain.Productions.ResearchDocument document) => new()
+    {
+        Id = document.Id,
+        VersionNumber = document.VersionNumber,
+        Status = document.Status.ToString(),
+        Summary = document.Summary,
+        CreatedAtUtc = document.CreatedAtUtc.UtcDateTime,
+        Sources = document.Sources
+            .Select(source => new ResearchSourceModel
+            {
+                Id = source.Id,
+                Url = source.Url,
+                Title = source.Title,
+                Publisher = source.Publisher,
+                PublishedOn = source.PublishedOn,
+                Author = source.Author,
+                RetrievedAtUtc = source.RetrievedAtUtc.UtcDateTime,
+                Facts = source.FactTexts.ToList(),
+                Statistics = source.StatisticalClaims.ToList(),
+                Quotes = source.QuoteTexts.ToList()
+            })
+            .ToList(),
+        Claims = document.Claims
+            .Select(claim => new ResearchClaimModel
+            {
+                Id = claim.Id,
+                Text = claim.Text,
+                SourceIds = claim.ReferencedSourceIds.ToList()
+            })
+            .ToList(),
+        Counterarguments = document.CounterargumentTexts.ToList()
+    };
+
+    private static ScriptVersionModel MapScriptVersion(Domain.Productions.Script script) => new()
+    {
+        Id = script.Id,
+        VersionNumber = script.VersionNumber,
+        Status = script.Status.ToString(),
+        Hook = script.Hook,
+        Intro = script.Intro,
+        Conclusion = script.Conclusion,
+        CallToAction = script.CallToAction,
+        CreatedAtUtc = script.CreatedAtUtc.UtcDateTime,
+        Sections = script.Sections
+            .OrderBy(section => section.Order)
+            .Select(section => new ScriptSectionSummary
+            {
+                Id = section.Id,
+                Order = section.Order,
+                Title = section.Title,
+                Narration = section.Narration,
+                VisualDirection = section.VisualDirection
+            })
+            .ToList(),
+        Reviews = script.Reviews
+            .OrderByDescending(review => review.ReviewNumber)
+            .Select(review => new ScriptReviewModel
+            {
+                ReviewNumber = review.ReviewNumber,
+                Disposition = review.Disposition.ToString(),
+                Reviewer = review.Reviewer,
+                ReviewedAtUtc = review.ReviewedAtUtc.UtcDateTime,
+                Findings = review.FindingEntries
+                    .Select(finding => new ReviewFindingModel
+                    {
+                        ScriptSectionId = finding.ScriptSectionId,
+                        Severity = finding.Severity.ToString(),
+                        Disposition = finding.Disposition.ToString(),
+                        Description = finding.Description,
+                        RecommendedCorrection = finding.RecommendedCorrection
+                    })
+                    .ToList()
+            })
+            .ToList()
+    };
 
     private static WorkflowStepModel MapStepToModel(DomainWorkflowStep step, Guid workflowExecutionId, DomainProduction production)
     {

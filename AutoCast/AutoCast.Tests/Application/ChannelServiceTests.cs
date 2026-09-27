@@ -104,11 +104,11 @@ public sealed class ChannelServiceTests
     }
 
     [Fact]
-    public async Task UpdateProfileAsync_throws_unauthorized_for_a_non_owning_actor()
+    public async Task UpdateProfileAsync_throws_channel_not_found_for_a_non_owning_actor()
     {
         var (service, channel) = CreateSeededService();
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateProfileAsync(
+        await Assert.ThrowsAsync<ChannelNotFoundException>(() => service.UpdateProfileAsync(
             channel.Id,
             OtherUserId,
             DomainTestData.CreateProfileSettings(),
@@ -117,16 +117,41 @@ public sealed class ChannelServiceTests
     }
 
     [Fact]
-    public async Task UpdateProfileAsync_throws_invalid_operation_when_the_channel_does_not_exist()
+    public async Task UpdateProfileAsync_throws_channel_not_found_when_the_channel_does_not_exist()
     {
         var service = new ChannelService(new InMemoryChannelRepository());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdateProfileAsync(
+        await Assert.ThrowsAsync<ChannelNotFoundException>(() => service.UpdateProfileAsync(
             Guid.NewGuid(),
             OwnerUserId,
             DomainTestData.CreateProfileSettings(),
             DomainTestData.At(1),
             CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_does_not_reveal_whether_a_channel_owned_by_someone_else_exists()
+    {
+        // A channel that exists but is owned by a different user, and a channel ID that does not
+        // exist at all, must be completely indistinguishable to the caller (FR-AUTH-02/03,
+        // TASK-CHANNEL-05): same exception type, same message, either way.
+        var (service, channel) = CreateSeededService();
+
+        var crossUserException = await Assert.ThrowsAsync<ChannelNotFoundException>(() => service.UpdateProfileAsync(
+            channel.Id,
+            OtherUserId,
+            DomainTestData.CreateProfileSettings(),
+            DomainTestData.At(1),
+            CancellationToken.None));
+
+        var missingChannelException = await Assert.ThrowsAsync<ChannelNotFoundException>(() => service.UpdateProfileAsync(
+            Guid.NewGuid(),
+            OtherUserId,
+            DomainTestData.CreateProfileSettings(),
+            DomainTestData.At(1),
+            CancellationToken.None));
+
+        Assert.Equal(missingChannelException.Message, crossUserException.Message);
     }
 
     [Fact]
@@ -145,11 +170,11 @@ public sealed class ChannelServiceTests
     }
 
     [Fact]
-    public async Task UpdateStrategyAsync_throws_unauthorized_for_a_non_owning_actor()
+    public async Task UpdateStrategyAsync_throws_channel_not_found_for_a_non_owning_actor()
     {
         var (service, channel) = CreateSeededService();
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateStrategyAsync(
+        await Assert.ThrowsAsync<ChannelNotFoundException>(() => service.UpdateStrategyAsync(
             channel.Id,
             OtherUserId,
             DomainTestData.CreateStrategySettings(),

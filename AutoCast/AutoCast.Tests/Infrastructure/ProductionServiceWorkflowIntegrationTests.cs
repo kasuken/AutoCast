@@ -276,6 +276,60 @@ public sealed class ProductionServiceWorkflowIntegrationTests(PostgreSqlFixture 
 
     [Fact]
     [Trait("Category", "Integration")]
+    public async Task DecideWorkflowApprovalAsync_reports_success_for_a_regeneration_request()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        var (productionId, executionId, stepId, ownerUserId) = await SeedRunningStepAsync(factory);
+        await RequestApprovalAsync(factory, executionId, stepId, ownerUserId);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IProductionService>();
+        var result = await service.DecideWorkflowApprovalAsync(
+            executionId, stepId, approved: false, ownerUserId, reason: "Pacing drags in section two.",
+            CancellationToken.None, isRegenerationRequest: true);
+
+        Assert.True(result.Success);
+
+        // The recorded reason is distinguishable from a plain rejection (TASK-APPROVAL-02): the
+        // prior (terminal) decision remains queryable/auditable, tagged as a regeneration request.
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var repository = verifyScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var production = await repository.FindByProductionIdAsync(productionId, CancellationToken.None);
+        Assert.NotNull(production);
+        var approval = Assert.Single(production.Approvals);
+        Assert.Equal(ApprovalDecision.Rejected, approval.Decision);
+        Assert.True(RegenerationRequest.IsRegenerationReason(approval.Reason));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task DecideWorkflowApprovalAsync_reports_a_clean_failure_for_an_unauthorized_actor_indistinguishable_from_not_found()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+
+        var (_, executionId, stepId, ownerUserId) = await SeedRunningStepAsync(factory);
+        await RequestApprovalAsync(factory, executionId, stepId, ownerUserId);
+
+        await using var unauthorizedScope = factory.Services.CreateAsyncScope();
+        var unauthorizedService = unauthorizedScope.ServiceProvider.GetRequiredService<IProductionService>();
+        var unauthorized = await unauthorizedService.DecideWorkflowApprovalAsync(
+            executionId, stepId, approved: true, OtherUserId, reason: null, CancellationToken.None);
+
+        await using var notFoundScope = factory.Services.CreateAsyncScope();
+        var notFoundService = notFoundScope.ServiceProvider.GetRequiredService<IProductionService>();
+        var notFound = await notFoundService.DecideWorkflowApprovalAsync(
+            Guid.NewGuid(), Guid.NewGuid(), approved: true, ownerUserId, reason: null, CancellationToken.None);
+
+        Assert.False(unauthorized.Success);
+        Assert.False(notFound.Success);
+        Assert.Equal(notFound.Message, unauthorized.Message);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public async Task DecideWorkflowApprovalAsync_reports_a_clean_no_op_for_a_duplicate_decision()
     {
         await using var database = await fixture.CreateIsolatedDatabaseAsync();

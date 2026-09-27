@@ -113,6 +113,13 @@ internal static class DomainChannelModelConfiguration
         profile.Property<List<string>>("SourceRequirements").HasColumnType("text[]").IsRequired();
         profile.Ignore(entity => entity.ContentTypeNames);
         profile.Ignore(entity => entity.SourceRequirementTexts);
+
+        // DISC-03 per-gate defaults for a newly created channel; column defaults additionally
+        // backfill any channel row created before these columns existed (DISC-03 "Migration").
+        profile.Property(entity => entity.TopicApprovalGateEnabled).IsRequired().HasDefaultValue(false);
+        profile.Property(entity => entity.ScriptApprovalGateEnabled).IsRequired().HasDefaultValue(true);
+        profile.Property(entity => entity.VideoApprovalGateEnabled).IsRequired().HasDefaultValue(true);
+        profile.Property(entity => entity.MetadataApprovalGateEnabled).IsRequired().HasDefaultValue(false);
     }
 
     private static void ConfigureChannelStrategy(ModelBuilder modelBuilder)

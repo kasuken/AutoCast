@@ -1,0 +1,327 @@
+@page "/productions/{ProductionId:guid}/content"
+@attribute [Authorize]
+@using System.Security.Claims
+@inject IProductionService ProductionService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+
+<PageTitle>AutoCast &bull; Research &amp; Script</PageTitle>
+
+<div class="d-flex align-center gap-2 mb-4">
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" OnClick="@(() => Navigation.NavigateTo($"/productions/{ProductionId}"))" />
+    <div>
+        <MudText Typo="Typo.h4" HtmlTag="h1" Style="font-weight: 800; color: #F8FAFC;">Research &amp; Script</MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;" Class="font-mono">Production @ProductionId</MudText>
+    </div>
+</div>
+
+@if (_isLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+else if (_loadError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_loadError</MudAlert>
+}
+else
+{
+    <MudTabs Elevation="0" Rounded="true" Color="Color.Transparent">
+        <MudTabPanel Text="Research" Icon="@Icons.Material.Filled.Science">
+            @if (_researchDocuments.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Class="mt-4" Icon="@Icons.Material.Filled.Info">
+                    No research has been generated for this production yet. ResearchTopicJob will populate this once it runs.
+                </MudAlert>
+            }
+            else
+            {
+                <MudSelect T="Guid" Label="Version" @bind-Value="_selectedResearchId" Class="mt-3 mb-3" Style="max-width: 320px;">
+                    @foreach (var document in _researchDocuments)
+                    {
+                        <MudSelectItem Value="@document.Id">v@(document.VersionNumber) &middot; @document.Status</MudSelectItem>
+                    }
+                </MudSelect>
+
+                @if (SelectedResearch is { } research)
+                {
+                    <MudPaper Class="glass-panel pa-4 mb-4" Elevation="0">
+                        <MudChip T="string" Size="Size.Small" Color="@(research.Status == "Ready" ? Color.Success : Color.Warning)" Class="mb-2">@research.Status</MudChip>
+                        <MudText Typo="Typo.body1" Style="color: #E2E8F0;">@research.Summary</MudText>
+                    </MudPaper>
+
+                    <MudText Typo="Typo.subtitle1" Class="mb-2" Style="color: #F8FAFC; font-weight: 700;">Sources</MudText>
+                    <MudExpansionPanels Class="mb-4">
+                        @foreach (var source in research.Sources)
+                        {
+                            <MudExpansionPanel Text="@($"{source.Title} — {source.Publisher}")">
+                                <MudLink Href="@source.Url" Target="_blank" Class="mb-2 d-block font-mono" Style="font-size: 0.8rem;">@source.Url</MudLink>
+                                @if (source.Facts.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Style="color: #94A3B8;">Facts</MudText>
+                                    <MudList T="string" Dense="true">
+                                        @foreach (var fact in source.Facts)
+                                        {
+                                            <MudListItem T="string">@fact</MudListItem>
+                                        }
+                                    </MudList>
+                                }
+                                @if (source.Statistics.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Style="color: #94A3B8;">Statistics</MudText>
+                                    <MudList T="string" Dense="true">
+                                        @foreach (var stat in source.Statistics)
+                                        {
+                                            <MudListItem T="string">@stat</MudListItem>
+                                        }
+                                    </MudList>
+                                }
+                                @if (source.Quotes.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Style="color: #94A3B8;">Quotes</MudText>
+                                    <MudList T="string" Dense="true">
+                                        @foreach (var quote in source.Quotes)
+                                        {
+                                            <MudListItem T="string">&ldquo;@quote&rdquo;</MudListItem>
+                                        }
+                                    </MudList>
+                                }
+                            </MudExpansionPanel>
+                        }
+                    </MudExpansionPanels>
+
+                    <MudText Typo="Typo.subtitle1" Class="mb-2" Style="color: #F8FAFC; font-weight: 700;">Claims &amp; provenance</MudText>
+                    <MudList T="string" Class="mb-4">
+                        @foreach (var claim in research.Claims)
+                        {
+                            <MudListItem T="string">
+                                <div>
+                                    <MudText Typo="Typo.body2" Style="color: #E2E8F0;">@claim.Text</MudText>
+                                    <div class="d-flex gap-1 flex-wrap mt-1">
+                                        @foreach (var sourceId in claim.SourceIds)
+                                        {
+                                            var sourceTitle = research.Sources.FirstOrDefault(s => s.Id == sourceId)?.Title ?? "Unknown source";
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">@sourceTitle</MudChip>
+                                        }
+                                    </div>
+                                </div>
+                            </MudListItem>
+                        }
+                    </MudList>
+
+                    @if (research.Counterarguments.Count > 0)
+                    {
+                        <MudText Typo="Typo.subtitle1" Class="mb-2" Style="color: #F8FAFC; font-weight: 700;">Counterarguments</MudText>
+                        <MudList T="string">
+                            @foreach (var counterargument in research.Counterarguments)
+                            {
+                                <MudListItem T="string">@counterargument</MudListItem>
+                            }
+                        </MudList>
+                    }
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Script &amp; Reviews" Icon="@Icons.Material.Filled.Article">
+            @if (_scriptVersions.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Class="mt-4" Icon="@Icons.Material.Filled.Info">
+                    No script has been generated for this production yet. GenerateScriptJob will populate this once it runs.
+                </MudAlert>
+            }
+            else
+            {
+                <div class="d-flex align-center justify-space-between mt-3 mb-3 flex-wrap gap-2">
+                    <MudSelect T="Guid" Label="Version" @bind-Value="_selectedScriptId" Style="max-width: 320px;">
+                        @foreach (var version in _scriptVersions)
+                        {
+                            <MudSelectItem Value="@version.Id">v@(version.VersionNumber) &middot; @version.Status</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit" OnClick="@OpenEditDialogAsync">
+                        Edit &amp; create new version
+                    </MudButton>
+                </div>
+
+                @if (SelectedScript is { } script)
+                {
+                    <MudPaper Class="glass-panel pa-4 mb-4" Elevation="0">
+                        <MudChip T="string" Size="Size.Small" Color="@(script.Status == "Ready" ? Color.Success : Color.Default)" Class="mb-2">@script.Status</MudChip>
+                        <MudText Typo="Typo.subtitle2" Style="color: #BAE6FD;">Hook</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2" Style="color: #E2E8F0;">@script.Hook</MudText>
+                        <MudText Typo="Typo.subtitle2" Style="color: #BAE6FD;">Intro</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2" Style="color: #E2E8F0;">@script.Intro</MudText>
+                        @foreach (var section in script.Sections)
+                        {
+                            <MudText Typo="Typo.subtitle2" Style="color: #BAE6FD;">@section.Order. @section.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="mb-1" Style="color: #E2E8F0;">@section.Narration</MudText>
+                            <MudText Typo="Typo.caption" Class="mb-2" Style="color: #64748B;">Visual: @section.VisualDirection</MudText>
+                        }
+                        <MudText Typo="Typo.subtitle2" Style="color: #BAE6FD;">Conclusion</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2" Style="color: #E2E8F0;">@script.Conclusion</MudText>
+                        <MudText Typo="Typo.subtitle2" Style="color: #BAE6FD;">Call to action</MudText>
+                        <MudText Typo="Typo.body2" Style="color: #E2E8F0;">@script.CallToAction</MudText>
+                    </MudPaper>
+
+                    <MudText Typo="Typo.subtitle1" Class="mb-2" Style="color: #F8FAFC; font-weight: 700;">Reviews</MudText>
+                    @if (script.Reviews.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info">No review has run against this version yet.</MudAlert>
+                    }
+                    else
+                    {
+                        @foreach (var review in script.Reviews)
+                        {
+                            <MudPaper Class="glass-panel pa-3 mb-3" Elevation="0">
+                                <div class="d-flex align-center gap-2 mb-2">
+                                    <MudChip T="string" Size="Size.Small" Color="@GetDispositionColor(review.Disposition)">@review.Disposition</MudChip>
+                                    <MudText Typo="Typo.caption" Style="color: #94A3B8;">Review #@review.ReviewNumber by @review.Reviewer</MudText>
+                                </div>
+                                @if (review.Findings.Count == 0)
+                                {
+                                    <MudText Typo="Typo.body2" Style="color: #94A3B8;">No findings.</MudText>
+                                }
+                                else
+                                {
+                                    @foreach (var finding in review.Findings)
+                                    {
+                                        <div class="mb-2">
+                                            <MudChip T="string" Size="Size.Small" Color="@GetSeverityColor(finding.Severity)" Class="mr-2">@finding.Severity</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@finding.Disposition</MudChip>
+                                            <MudText Typo="Typo.body2" Style="color: #E2E8F0;">@finding.Description</MudText>
+                                            @if (!string.IsNullOrWhiteSpace(finding.RecommendedCorrection))
+                                            {
+                                                <MudText Typo="Typo.caption" Style="color: #64748B;">Recommended: @finding.RecommendedCorrection</MudText>
+                                            }
+                                        </div>
+                                    }
+                                }
+                            </MudPaper>
+                        }
+                    }
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    [Parameter]
+    public Guid ProductionId { get; set; }
+
+    private string? _currentUserId;
+    private bool _isLoading = true;
+    private string? _loadError;
+    private List<ResearchDocumentModel> _researchDocuments = [];
+    private List<ScriptVersionModel> _scriptVersions = [];
+    private Guid _selectedResearchId;
+    private Guid _selectedScriptId;
+
+    private ResearchDocumentModel? SelectedResearch =>
+        _researchDocuments.FirstOrDefault(document => document.Id == _selectedResearchId);
+
+    private ScriptVersionModel? SelectedScript =>
+        _scriptVersions.FirstOrDefault(script => script.Id == _selectedScriptId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_currentUserId is null)
+        {
+            _loadError = "You must be signed in to view this page.";
+            _isLoading = false;
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+        try
+        {
+            _researchDocuments = (await ProductionService.GetResearchDocumentsAsync(ProductionId, _currentUserId)).ToList();
+            _scriptVersions = (await ProductionService.GetScriptVersionsAsync(ProductionId, _currentUserId)).ToList();
+            if (_researchDocuments.Count > 0)
+            {
+                _selectedResearchId = _researchDocuments[0].Id;
+            }
+
+            if (_scriptVersions.Count > 0)
+            {
+                _selectedScriptId = _scriptVersions[0].Id;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _loadError = "You are not authorized to view this production.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task OpenEditDialogAsync()
+    {
+        var current = _scriptVersions.FirstOrDefault(s => s.Id == _selectedScriptId) ?? _scriptVersions.FirstOrDefault();
+        if (current is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ScriptEditDialog>
+        {
+            { x => x.Edit, ScriptEditModel.FromVersion(current) }
+        };
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ScriptEditDialog>(
+            $"Edit script (based on v{current.VersionNumber})", parameters, options);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || _currentUserId is null)
+        {
+            return;
+        }
+
+        var edit = (ScriptEditModel)result.Data!;
+        var outcome = await ProductionService.CreateScriptRevisionAsync(ProductionId, _currentUserId, edit);
+        Snackbar.Add(outcome.Message, outcome.Success ? Severity.Success : Severity.Error);
+        if (outcome.Success)
+        {
+            await LoadAsync();
+            if (outcome.NewVersionNumber.HasValue)
+            {
+                var created = _scriptVersions.FirstOrDefault(s => s.VersionNumber == outcome.NewVersionNumber.Value);
+                if (created is not null)
+                {
+                    _selectedScriptId = created.Id;
+                }
+            }
+        }
+    }
+
+    private static Color GetDispositionColor(string disposition) => disposition switch
+    {
+        "Pass" or "Overridden" => Color.Success,
+        "NeedsRevision" => Color.Warning,
+        "Reject" => Color.Error,
+        _ => Color.Default
+    };
+
+    private static Color GetSeverityColor(string severity) => severity switch
+    {
+        "Critical" => Color.Error,
+        "High" => Color.Warning,
+        "Medium" => Color.Info,
+        _ => Color.Default
+    };
+}

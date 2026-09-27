@@ -28,6 +28,32 @@ public sealed class ChannelDomainTests
     }
 
     [Fact]
+    public void A_new_channel_gets_DISC03_default_approval_gate_flags()
+    {
+        var channel = DomainTestData.CreateChannel();
+
+        Assert.False(channel.Profile.IsGateEnabled(ApprovalGate.Topic));
+        Assert.True(channel.Profile.IsGateEnabled(ApprovalGate.Script));
+        Assert.True(channel.Profile.IsGateEnabled(ApprovalGate.Video));
+        Assert.False(channel.Profile.IsGateEnabled(ApprovalGate.Metadata));
+    }
+
+    [Fact]
+    public void SetApprovalGateEnabled_toggles_only_the_targeted_gate()
+    {
+        var channel = DomainTestData.CreateChannel();
+
+        channel.SetApprovalGateEnabled(ApprovalGate.Topic, true, DomainTestData.At(1));
+        channel.SetApprovalGateEnabled(ApprovalGate.Script, false, DomainTestData.At(2));
+
+        Assert.True(channel.Profile.IsGateEnabled(ApprovalGate.Topic));
+        Assert.False(channel.Profile.IsGateEnabled(ApprovalGate.Script));
+        // Untouched gates keep their DISC-03 defaults.
+        Assert.True(channel.Profile.IsGateEnabled(ApprovalGate.Video));
+        Assert.False(channel.Profile.IsGateEnabled(ApprovalGate.Metadata));
+    }
+
+    [Fact]
     public void Calendar_rescheduling_keeps_timezone_and_audit_history()
     {
         var channel = DomainTestData.CreateChannel();

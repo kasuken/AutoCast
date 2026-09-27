@@ -72,12 +72,25 @@ public interface IApprovalGateService
     /// reason, a generic reason naming <paramref name="actorUserId"/> is recorded instead, since the
     /// domain requires a non-blank failure reason.
     /// </param>
+    /// <param name="isRegenerationRequest">
+    /// <see langword="true"/> when this rejection is a "request regeneration" rather than an
+    /// outright kill (TASK-APPROVAL-02): <paramref name="reason"/> is stored tagged with
+    /// <see cref="RegenerationRequest.ReasonPrefix"/> so it can later be told apart from a plain
+    /// rejection (see <see cref="RegenerationRequest"/>). The domain does not model regeneration as
+    /// a distinct decision or resumption path, so this still terminally, non-retryably fails the
+    /// waiting step exactly like any other rejection; only the recorded reason differs.
+    /// Must not be combined with <paramref name="approved"/> set to <see langword="true"/>.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// The outcome of recording the decision - approved, rejected, or a clean no-op when the step is
     /// no longer the production's pending approval (already decided, or superseded by a concurrent
     /// cancellation).
     /// </returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="isRegenerationRequest"/> is <see langword="true"/> while
+    /// <paramref name="approved"/> is also <see langword="true"/>.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The workflow execution was not found.</exception>
     /// <exception cref="UnauthorizedAccessException">
     /// <paramref name="actorUserId"/> does not own the channel that owns the production.
@@ -89,5 +102,6 @@ public interface IApprovalGateService
         string actorUserId,
         string decisionIdempotencyKey,
         string? reason,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        bool isRegenerationRequest = false);
 }

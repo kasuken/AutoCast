@@ -2,6 +2,7 @@ using AutoCast.Infrastructure.DependencyInjection;
 using AutoCast.Infrastructure.Identity;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Web.Components;
+using AutoCast.Web.Endpoints;
 using AutoCast.Web.Hangfire;
 using AutoCast.Web.HealthChecks;
 using AutoCast.Web.Services;
@@ -21,8 +22,13 @@ builder.Services.AddMudServices();
 builder.Services.AddScoped<IProductionService, ProductionService>();
 builder.Services.AddAutoCastObservability(builder.Configuration, "AutoCast.Web");
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
+builder.Services.AddAutoCastAssetStorage(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
+builder.Services.AddAutoCastProductionHealthMonitoring(builder.Configuration);
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
+builder.Services.AddAutoCastContentJobs();
+builder.Services.AddAutoCastMediaJobs();
+builder.Services.AddAutoCastMetadataJobs();
 builder.Services.AddAutoCastHealthChecks();
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
     {
@@ -92,6 +98,7 @@ app.MapHangfireDashboard("/hangfire", new DashboardOptions
 });
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages();
+app.MapAssetDownloadEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .RequireAuthorization();

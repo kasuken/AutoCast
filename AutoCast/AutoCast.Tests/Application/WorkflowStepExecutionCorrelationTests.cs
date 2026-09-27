@@ -96,6 +96,64 @@ public sealed class WorkflowStepExecutionCorrelationTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_never_leaks_a_secret_shaped_failure_message_into_the_activity_status_or_persisted_reason()
+    {
+        // TASK-OBS-06 (GitHub issue #135): proves the redaction guarantee holds at the actual sinks
+        // an operator/alert would read from, not just on ProviderFailure.Message in isolation - the
+        // OpenTelemetry Activity's error status (set from failure.Message by
+        // WorkflowStepExecutor.ExecuteAsync) and the WorkflowStep/Production failure reason it
+        // persists from that very same string.
+        const string fakeSecret = "sk-FAKE-not-a-real-secret-9f8e7d6c5b4a";
+        using var listener = WorkflowTelemetryTests.ListenToWorkflowActivitySource();
+        var startedActivities = new ConcurrentQueue<Activity>();
+        listener.ActivityStarted = startedActivities.Enqueue;
+
+        var (production, executionId, stepId, message) = SeedRunningStep();
+        var repository = new InMemoryWorkflowExecutionRepository(production);
+        // A message shaped exactly like an adapter that failed to redact an echoed credential would
+        // produce; ProviderFailure.Create must strip it before this failure even exists.
+        var failure = ProviderFailure.Create(
+            ProviderFailureCategory.Validation,
+            "fake-provider",
+            $"Rejected the call: invalid api-key={fakeSecret} supplied.",
+            Guid.NewGuid(),
+            DomainTestData.At(20));
+        var stageEffect = new FakeWorkflowStageEffect { Outcome = ProviderOutcome<WorkflowStageEffectResult>.Failed(failure) };
+
+        var executor = new WorkflowStepExecutor(
+            repository,
+            stageEffect,
+            new WorkflowRetryPolicy(),
+            new FakeWorkflowRetryScheduler(),
+            new InProcessWorkflowExecutionCancellationRegistry(),
+            TimeProvider.System,
+            NullLogger<WorkflowStepExecutor>.Instance);
+
+        await executor.ExecuteAsync(message, CancellationToken.None);
+
+        // The secret never survived into ProviderFailure.Message itself.
+        Assert.DoesNotContain(fakeSecret, failure.Message, StringComparison.Ordinal);
+
+        var executeActivity = Assert.Single(
+            startedActivities,
+            activity => activity.OperationName == WorkflowTelemetry.ActivityNames.Execute &&
+                        Equals(activity.GetTagItem(WorkflowTelemetry.Tags.ProductionId), production.Id));
+        Assert.Equal(ActivityStatusCode.Error, executeActivity.Status);
+        // ...nor into the trace status description set from that same message...
+        Assert.DoesNotContain(fakeSecret, executeActivity.StatusDescription, StringComparison.Ordinal);
+        Assert.NotNull(executeActivity.StatusDescription);
+        // ...nor every tag value recorded on the activity...
+        Assert.All(
+            executeActivity.TagObjects,
+            tag => Assert.DoesNotContain(fakeSecret, tag.Value?.ToString() ?? string.Empty, StringComparison.Ordinal));
+        // ...nor the WorkflowStep/Production failure reason this same call persisted.
+        var step = production.WorkflowExecutions.Single(e => e.Id == executionId).Steps.Single(s => s.Id == stepId);
+        Assert.NotNull(step.FailureReason);
+        Assert.DoesNotContain(fakeSecret, step.FailureReason, StringComparison.Ordinal);
+        Assert.DoesNotContain(fakeSecret, production.FailureReason ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ProcessRetryAsync_emits_an_activity_spanning_the_hangfire_invoked_retry()
     {
         using var listener = WorkflowTelemetryTests.ListenToWorkflowActivitySource();

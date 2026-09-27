@@ -291,6 +291,11 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("MetadataApprovalGateEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("PublishingFrequencyPerWeek")
                         .HasColumnType("integer");
 
@@ -301,6 +306,11 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("ScriptApprovalGateEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.PrimitiveCollection<List<string>>("SourceRequirements")
                         .IsRequired()
@@ -323,6 +333,16 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<bool>("TopicApprovalGateEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("VideoApprovalGateEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.HasKey("Id");
 
@@ -698,6 +718,9 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Kind")
                         .HasColumnType("integer");
@@ -1097,11 +1120,24 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("ClipAssetId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("DurationSeconds")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FailedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<int>("Order")
                         .HasColumnType("integer");
@@ -1114,16 +1150,30 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .HasMaxLength(4096)
                         .HasColumnType("character varying(4096)");
 
+                    b.Property<string>("RemoteJobId")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<Guid>("ScriptId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ScriptSectionId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("VideoRenderId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RemoteJobId")
+                        .IsUnique()
+                        .HasFilter("\"RemoteJobId\" IS NOT NULL");
 
                     b.HasIndex("ProductionId", "ScriptId");
 
@@ -1356,6 +1406,9 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ActualDurationSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("CancelledAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1371,6 +1424,12 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                     b.Property<string>("FailureReason")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
+
+                    b.Property<DateTimeOffset?>("LastValidatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool?>("LastValidationPassed")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid?>("OutputAssetId")
                         .HasColumnType("uuid");
@@ -1408,6 +1467,37 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .HasFilter("\"RemoteJobId\" IS NOT NULL");
 
                     b.ToTable("VideoRenders", (string)null);
+                });
+
+            modelBuilder.Entity("AutoCast.Domain.Productions.VideoValidationFinding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid?>("SceneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VideoRenderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SceneId");
+
+                    b.HasIndex("VideoRenderId");
+
+                    b.ToTable("VideoValidationFindings", (string)null);
                 });
 
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>
@@ -2143,6 +2233,20 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("AutoCast.Domain.Productions.VideoValidationFinding", b =>
+                {
+                    b.HasOne("AutoCast.Domain.Productions.SceneBrief", null)
+                        .WithMany()
+                        .HasForeignKey("SceneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoCast.Domain.Productions.VideoRender", null)
+                        .WithMany("ValidationFindingEntries")
+                        .HasForeignKey("VideoRenderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>
                 {
                     b.HasOne("AutoCast.Domain.Productions.Production", null)
@@ -2315,6 +2419,8 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("AutoCast.Domain.Productions.VideoRender", b =>
                 {
                     b.Navigation("SceneEntries");
+
+                    b.Navigation("ValidationFindingEntries");
                 });
 
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>

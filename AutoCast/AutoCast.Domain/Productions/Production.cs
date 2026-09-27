@@ -204,7 +204,8 @@ public sealed class Production
         int versionNumber,
         Guid? replacesAssetId,
         Guid? sceneId,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        int? durationSeconds = null)
     {
         var timestamp = EnsureTouchable(createdAtUtc);
         if (replacesAssetId is { } replacesId && AssetEntries.All(asset => asset.Id != replacesId))
@@ -240,7 +241,8 @@ public sealed class Production
             versionNumber,
             replacesAssetId,
             sceneId,
-            timestamp);
+            timestamp,
+            durationSeconds);
         if (AssetEntries.Any(existing =>
                 existing.Kind == kind &&
                 existing.VersionNumber == versionNumber &&
@@ -292,6 +294,38 @@ public sealed class Production
         Touch(timestamp);
     }
 
+    /// <summary>Submits (or idempotently re-acknowledges) a remote render job for one scene (TASK-MEDIA-04).</summary>
+    public void SubmitSceneRender(Guid videoRenderId, Guid sceneId, string remoteJobId, DateTimeOffset submittedAtUtc)
+    {
+        var timestamp = EnsureTouchable(submittedAtUtc);
+        GetVideoRender(videoRenderId).SubmitScene(sceneId, remoteJobId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's remote render job has started running (TASK-MEDIA-05).</summary>
+    public void MarkSceneRenderRunning(Guid videoRenderId, Guid sceneId, DateTimeOffset changedAtUtc)
+    {
+        var timestamp = EnsureTouchable(changedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneRunning(sceneId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's render completed; its clip must already be attached via <see cref="AttachSceneClip"/> (TASK-MEDIA-06).</summary>
+    public void MarkSceneRenderCompleted(Guid videoRenderId, Guid sceneId, DateTimeOffset completedAtUtc)
+    {
+        var timestamp = EnsureTouchable(completedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneCompleted(sceneId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's render failed - reported by the provider, timed out, or exhausted its attempt cap (TASK-MEDIA-05/06).</summary>
+    public void MarkSceneRenderFailed(Guid videoRenderId, Guid sceneId, string reason, DateTimeOffset failedAtUtc)
+    {
+        var timestamp = EnsureTouchable(failedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneFailed(sceneId, reason, timestamp);
+        Touch(timestamp);
+    }
+
     public void SubmitVideoRender(Guid videoRenderId, string remoteJobId, DateTimeOffset submittedAtUtc)
     {
         var timestamp = EnsureTouchable(submittedAtUtc);
@@ -327,6 +361,24 @@ public sealed class Production
         var timestamp = EnsureTouchable(failedAtUtc);
         var render = GetVideoRender(videoRenderId);
         render.MarkFailed(reason, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>
+    /// Records a final-video validation outcome and its typed findings on the render (TASK-MEDIA-09,
+    /// DISC-02). <paramref name="actualDurationSeconds"/> is the authoritative measured duration used
+    /// later to derive chapter timing (TASK-META-05); omit it when the validating provider could not
+    /// determine one.
+    /// </summary>
+    public void RecordVideoValidation(
+        Guid videoRenderId,
+        bool isValid,
+        IEnumerable<VideoValidationFindingDraft> findings,
+        DateTimeOffset validatedAtUtc,
+        int? actualDurationSeconds = null)
+    {
+        var timestamp = EnsureTouchable(validatedAtUtc);
+        GetVideoRender(videoRenderId).RecordValidation(isValid, findings, timestamp, actualDurationSeconds);
         Touch(timestamp);
     }
 

@@ -23,7 +23,8 @@ public sealed class ProductionAsset
         int versionNumber,
         Guid? replacesAssetId,
         Guid? sceneId,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        int? durationSeconds = null)
     {
         Id = Guid.NewGuid();
         ProductionId = productionId;
@@ -47,6 +48,12 @@ public sealed class ProductionAsset
         ReplacesAssetId = replacesAssetId;
         SceneId = sceneId;
         CreatedAtUtc = DomainGuard.Utc(createdAtUtc, nameof(createdAtUtc));
+        if (durationSeconds is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(durationSeconds), durationSeconds, "The duration cannot be negative.");
+        }
+
+        DurationSeconds = durationSeconds;
     }
 
     public Guid Id { get; private set; }
@@ -61,6 +68,15 @@ public sealed class ProductionAsset
     public Guid? ReplacesAssetId { get; private set; }
     public Guid? SceneId { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The asset's playback duration in whole seconds, when it represents time-based media (e.g. a
+    /// <see cref="ProductionAssetKind.Narration"/> or <see cref="ProductionAssetKind.FinalVideo"/>
+    /// asset); <see langword="null"/> for a non-time-based asset or when not recorded. This is the
+    /// authoritative source for downstream timing (e.g. TASK-META-06 caption generation uses a
+    /// narration asset's recorded duration) rather than a pre-render estimate.
+    /// </summary>
+    public int? DurationSeconds { get; private set; }
 
     private static string ValidateUri(string uri)
     {

@@ -34,9 +34,28 @@ public sealed class VideoRender
     public DateTimeOffset? CancelledAtUtc { get; private set; }
     public Guid? OutputAssetId { get; private set; }
 
+    /// <summary>Whether the most recent final-video validation (TASK-MEDIA-09) passed; <see langword="null"/> before any validation has run.</summary>
+    public bool? LastValidationPassed { get; private set; }
+
+    /// <summary>The UTC time of the most recent final-video validation; <see langword="null"/> before any validation has run.</summary>
+    public DateTimeOffset? LastValidatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The assembled video's actual measured duration, in whole seconds, as reported by the most
+    /// recent final-video validation (TASK-MEDIA-09); <see langword="null"/> before any validation
+    /// has run, or when the validating provider could not determine a duration. This is the
+    /// authoritative duration used to derive chapter timing (TASK-META-05) - never the pre-render
+    /// DISC-02 word-count estimate.
+    /// </summary>
+    public int? ActualDurationSeconds { get; private set; }
+
     private List<SceneBrief> SceneEntries { get; set; } = [];
+    private List<VideoValidationFinding> ValidationFindingEntries { get; set; } = [];
 
     public IReadOnlyCollection<SceneBrief> Scenes => SceneEntries.AsReadOnly();
+
+    /// <summary>The findings from the most recent final-video validation (TASK-MEDIA-09); replaced, not accumulated, on each validation.</summary>
+    public IReadOnlyCollection<VideoValidationFinding> ValidationFindings => ValidationFindingEntries.AsReadOnly();
 
     internal SceneBrief AddScene(
         Script script,
@@ -77,10 +96,28 @@ public sealed class VideoRender
 
     internal void AttachClip(Guid sceneId, ProductionAsset asset)
     {
-        var scene = SceneEntries.SingleOrDefault(candidate => candidate.Id == sceneId)
-            ?? throw new DomainRuleViolationException("The scene does not belong to this render.");
-        scene.AttachClip(asset);
+        GetScene(sceneId).AttachClip(asset);
     }
+
+    /// <summary>Submits (or idempotently re-acknowledges) a remote render job for one scene (TASK-MEDIA-04).</summary>
+    internal void SubmitScene(Guid sceneId, string remoteJobId, DateTimeOffset submittedAtUtc) =>
+        GetScene(sceneId).Submit(remoteJobId, submittedAtUtc);
+
+    /// <summary>Records that one scene's remote render job has started running (TASK-MEDIA-05).</summary>
+    internal void MarkSceneRunning(Guid sceneId, DateTimeOffset changedAtUtc) =>
+        GetScene(sceneId).MarkRunning(changedAtUtc);
+
+    /// <summary>Records that one scene's render completed; its clip must already be attached (TASK-MEDIA-06).</summary>
+    internal void MarkSceneCompleted(Guid sceneId, DateTimeOffset completedAtUtc) =>
+        GetScene(sceneId).MarkCompleted(completedAtUtc);
+
+    /// <summary>Records that one scene's render failed (TASK-MEDIA-05/06).</summary>
+    internal void MarkSceneFailed(Guid sceneId, string reason, DateTimeOffset failedAtUtc) =>
+        GetScene(sceneId).MarkFailed(reason, failedAtUtc);
+
+    private SceneBrief GetScene(Guid sceneId) =>
+        SceneEntries.SingleOrDefault(candidate => candidate.Id == sceneId)
+            ?? throw new DomainRuleViolationException("The scene does not belong to this render.");
 
     internal void Submit(string remoteJobId, DateTimeOffset submittedAtUtc)
     {
@@ -126,9 +163,15 @@ public sealed class VideoRender
 
     internal void MarkCompleted(Guid outputAssetId, DateTimeOffset completedAtUtc)
     {
-        if (RemoteJobId is null || Status is not (VideoRenderStatus.Submitted or VideoRenderStatus.Running))
+        // Per-scene submission/polling (EPIC-MEDIA TASK-MEDIA-04/05) tracks each scene's own remote
+        // job independently on SceneBrief; this render-level RemoteJobId/Status no longer transitions
+        // through Submitted/Running for a whole render (there is no single render-level remote job
+        // any more), so completion is gated only on "every scene has its clip attached" (checked
+        // below) plus not already being a terminal outcome - not on the now-unused render-level
+        // Submitted/Running state.
+        if (Status is VideoRenderStatus.Completed or VideoRenderStatus.Cancelled)
         {
-            throw new DomainRuleViolationException("Only an active render can be completed.");
+            throw new DomainRuleViolationException("A completed or cancelled render cannot be completed again.");
         }
 
         if (outputAssetId == Guid.Empty)
@@ -160,6 +203,49 @@ public sealed class VideoRender
         Status = VideoRenderStatus.Failed;
         FailureReason = failureReason;
         FailedAtUtc = failedAt;
+    }
+
+    /// <summary>
+    /// Records the outcome of a final-video validation pass (TASK-MEDIA-09), replacing any prior
+    /// findings with this attempt's - a failed validation never advances the owning production and
+    /// never discards the render's clips; it only leaves a diagnosable record here.
+    /// </summary>
+    internal void RecordValidation(
+        bool isValid, IEnumerable<VideoValidationFindingDraft> findings, DateTimeOffset validatedAtUtc, int? actualDurationSeconds = null)
+    {
+        if (Status != VideoRenderStatus.Completed)
+        {
+            throw new DomainRuleViolationException("Only a completed render can be validated.");
+        }
+
+        ArgumentNullException.ThrowIfNull(findings);
+        var validatedAt = EnsureNotBeforeSubmission(validatedAtUtc);
+        if (CompletedAtUtc is { } completedAt && validatedAt < completedAt)
+        {
+            throw new ArgumentException("The validation timestamp cannot precede the render's completion.", nameof(validatedAtUtc));
+        }
+
+        var drafts = findings.ToArray();
+        if (drafts.Any(draft =>
+                draft.SceneId is { } sceneId && SceneEntries.All(scene => scene.Id != sceneId)))
+        {
+            throw new DomainRuleViolationException("A validation finding must reference a scene owned by this render.");
+        }
+
+        ValidationFindingEntries.Clear();
+        foreach (var draft in drafts)
+        {
+            ValidationFindingEntries.Add(new VideoValidationFinding(Id, draft.Kind, draft.Message, draft.SceneId, validatedAt));
+        }
+
+        if (actualDurationSeconds is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(actualDurationSeconds), actualDurationSeconds, "The actual duration cannot be negative.");
+        }
+
+        LastValidationPassed = isValid;
+        LastValidatedAtUtc = validatedAt;
+        ActualDurationSeconds = actualDurationSeconds;
     }
 
     internal void Cancel(DateTimeOffset cancelledAtUtc)

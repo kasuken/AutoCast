@@ -1,8 +1,10 @@
 @page "/approvals"
 @attribute [Authorize]
+@using System.Security.Claims
 @inject IProductionService ProductionService
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>AutoCast &bull; Review Mode Approvals</PageTitle>
 
@@ -19,9 +21,31 @@
             Configurable review gates pause the autonomous pipeline for operator inspection before executing costly media rendering or public uploads.
         </MudText>
     </div>
+    @if (!_isLoading && _loadError is null)
+    {
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                       Color="Color.Default"
+                       aria-label="Refresh approval queue"
+                       OnClick="@(() => LoadDataAsync())" />
+    }
 </div>
 
-@if (!_pendingApprovals.Any())
+@if (_isLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" role="progressbar" aria-label="Loading approval queue" />
+}
+else if (_loadError is not null)
+{
+    <MudCard Elevation="0" Class="glass-panel pa-8 text-center my-6" Style="border: 1px solid rgba(239, 68, 68, 0.4) !important;">
+        <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Large" Color="Color.Error" Class="mb-3" />
+        <MudText Typo="Typo.h6" Style="color: #F8FAFC; font-weight: 700;">Couldn't load the approval queue</MudText>
+        <MudText Typo="Typo.body2" Style="color: #94A3B8;" Class="mt-1 mb-4">@_loadError</MudText>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => LoadDataAsync())">
+            Try again
+        </MudButton>
+    </MudCard>
+}
+else if (_pendingApprovals.Count == 0)
 {
     <MudCard Elevation="0" Class="glass-panel pa-8 text-center my-6">
         <MudIcon Icon="@Icons.Material.Filled.CheckCircleOutline" Size="Size.Large" Color="Color.Success" Class="mb-3" />
@@ -36,16 +60,18 @@ else
     <div class="d-flex flex-column gap-4 mb-8">
         @foreach (var approval in _pendingApprovals)
         {
-            var prod = _productions.FirstOrDefault(p => p.Id == approval.ProductionId);
+            var busy = _busyApprovalIds.Contains(approval.ApprovalId);
 
             <MudCard Elevation="0" Class="glass-panel pa-5" Style="border: 1px solid rgba(245, 158, 11, 0.4) !important;">
                 <div class="d-flex flex-column flex-md-row justify-space-between gap-4">
                     <div class="flex-grow-1">
-                        <div class="d-flex align-center gap-2 mb-2">
+                        <div class="d-flex align-center gap-2 mb-2 flex-wrap">
                             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Class="font-mono text-uppercase py-0 px-2" Style="height: 20px; font-size: 0.68rem;">
-                                Gate: @approval.GateType Approval
+                                Gate: @approval.Gate &middot; v@(approval.ArtifactVersion)
                             </MudChip>
-                            <span class="font-mono text-caption" style="color: #64748B;">Requested: @approval.CreatedAtUtc.ToString("HH:mm") UTC</span>
+                            <span class="font-mono text-caption" style="color: #64748B;">
+                                Requested: @approval.RequestedAtUtc.ToString("MMM d, HH:mm") UTC
+                            </span>
                         </div>
 
                         <MudText Typo="Typo.h5" Style="font-weight: 700; color: #F8FAFC;" Class="mb-2">
@@ -53,30 +79,32 @@ else
                         </MudText>
 
                         <MudText Typo="Typo.body2" Style="color: #CBD5E1;" Class="mb-3">
-                            @approval.Summary
+                            @approval.WhyApprovalIsNeeded
                         </MudText>
 
-                        @if (prod?.Script != null)
+                        @if (approval.ScriptHookPreview is { } hook && !string.IsNullOrWhiteSpace(hook))
                         {
-                            <!-- Script Quality Badges -->
-                            <div class="d-flex align-center gap-3 mb-3">
-                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(0, 180, 250, 0.1); border: 1px solid rgba(0, 180, 250, 0.25); color: #BAE6FD;">
-                                    Quality: <strong>@prod.Script.QualityScore/100</strong>
-                                </div>
-                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); color: #A7F3D0;">
-                                    Originality: <strong>@prod.Script.OriginalityScore/100</strong>
-                                </div>
-                                <div class="px-3 py-1 rounded font-mono text-caption" style="background: rgba(255, 255, 255, 0.04); color: #94A3B8;">
-                                    Scenes: <strong>@prod.Script.Sections.Count</strong>
-                                </div>
-                            </div>
-
-                            <!-- Script Hook Preview -->
                             <div class="p-3 mb-3 rounded-lg" style="background: rgba(15, 22, 38, 0.8); border: 1px solid var(--autocast-border);">
                                 <div class="font-mono text-caption mb-1" style="color: var(--autocast-cyan); font-weight: 700;">PROPOSED HOOK:</div>
                                 <MudText Typo="Typo.body2" Style="color: #F8FAFC; font-style: italic;">
-                                    "@prod.Script.Hook"
+                                    "@hook"
                                 </MudText>
+                            </div>
+                        }
+
+                        @if (approval.ContextFindings.Count > 0)
+                        {
+                            <div class="mb-1">
+                                <div class="font-mono text-caption mb-2" style="color: #64748B; font-weight: 700;">REVIEW CONTEXT:</div>
+                                @foreach (var finding in approval.ContextFindings)
+                                {
+                                    <div class="d-flex align-start gap-2 mb-1">
+                                        <MudChip T="string" Size="Size.Small" Color="@GetFindingColor(finding.Severity)" Variant="Variant.Outlined" Class="flex-shrink-0">
+                                            @finding.Severity
+                                        </MudChip>
+                                        <MudText Typo="Typo.body2" Style="color: #CBD5E1;">@finding.Description</MudText>
+                                    </div>
+                                }
                             </div>
                         }
                     </div>
@@ -86,21 +114,27 @@ else
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Success"
                                    StartIcon="@Icons.Material.Filled.Check"
-                                   OnClick="@(() => ApproveAsync(approval.Id))"
+                                   Disabled="@busy"
+                                   aria-label="@($"Approve {approval.Gate} gate for {approval.ProductionTitle}")"
+                                   OnClick="@(() => ApproveAsync(approval))"
                                    Class="font-weight-bold">
                             Approve &amp; Resume
                         </MudButton>
                         <MudButton Variant="Variant.Outlined"
                                    Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.Autorenew"
-                                   OnClick="@(() => RejectWithRegenerationAsync(approval.Id))">
+                                   Disabled="@busy"
+                                   aria-label="@($"Request regeneration for {approval.ProductionTitle}")"
+                                   OnClick="@(() => RequestRegenerationAsync(approval))">
                             Regenerate
                         </MudButton>
                         <MudButton Variant="Variant.Text"
-                                   Color="Color.Default"
-                                   StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => OpenInspector(prod))">
-                            Inspect Full Details
+                                   Color="Color.Error"
+                                   StartIcon="@Icons.Material.Filled.Close"
+                                   Disabled="@busy"
+                                   aria-label="@($"Reject {approval.Gate} gate for {approval.ProductionTitle}")"
+                                   OnClick="@(() => RejectAsync(approval))">
+                            Reject
                         </MudButton>
                     </div>
                 </div>
@@ -110,60 +144,133 @@ else
 }
 
 @code {
-    private List<ApprovalRequest> _approvals = [];
-    private List<ProductionItem> _productions = [];
-
-    private IEnumerable<ApprovalRequest> _pendingApprovals => _approvals.Where(a => a.Status == "Pending");
+    private string? _currentUserId;
+    private bool _isLoading = true;
+    private string? _loadError;
+    private List<PendingApprovalModel> _pendingApprovals = [];
+    private readonly HashSet<Guid> _busyApprovalIds = [];
 
     protected override async Task OnInitializedAsync()
     {
+        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authenticationState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         await LoadDataAsync();
     }
 
     private async Task LoadDataAsync()
     {
-        _approvals = (await ProductionService.GetApprovalRequestsAsync()).ToList();
-        _productions = (await ProductionService.GetProductionsAsync()).ToList();
-    }
-
-    private async Task ApproveAsync(Guid approvalId)
-    {
-        var success = await ProductionService.ApproveRequestAsync(approvalId, "Approved via Approval Queue");
-        if (success)
+        if (_currentUserId is null)
         {
-            Snackbar.Add("Gate approved! Pipeline resumed autonomously.", Severity.Success);
-            await LoadDataAsync();
+            _loadError = "You must be signed in to view the approval queue.";
+            _isLoading = false;
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+        try
+        {
+            _pendingApprovals = (await ProductionService.GetPendingApprovalsAsync(_currentUserId)).ToList();
+        }
+        catch (Exception ex)
+        {
+            // GetPendingApprovalsAsync never throws for an unrecognized user (it only reads the
+            // caller's own channel), so a failure here means an unexpected infrastructure error -
+            // shown plainly with a retry, matching ContentReview's load-error pattern.
+            _loadError = $"Something went wrong loading the queue: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
         }
     }
 
-    private async Task RejectWithRegenerationAsync(Guid approvalId)
+    private async Task ApproveAsync(PendingApprovalModel approval)
     {
-        var success = await ProductionService.RejectRequestAsync(approvalId, "Regeneration requested by operator", regenerate: true);
-        if (success)
-        {
-            Snackbar.Add("Regeneration requested. Returning to drafting stage.", Severity.Warning);
-            await LoadDataAsync();
-        }
+        await DecideAsync(approval, approved: true, reason: null, isRegenerationRequest: false);
     }
 
-    private async Task OpenInspector(ProductionItem? prod)
+    private async Task RejectAsync(PendingApprovalModel approval)
     {
-        if (prod is null) return;
-        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ProductionDetailDialog>
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ApprovalDecisionDialog>
         {
-            { x => x.Production, prod }
+            { x => x.Title, "Reject this version" },
+            { x => x.Prompt, $"This will permanently fail the current run for \"{approval.ProductionTitle}\". A rejection cannot be retried - a fresh attempt must start over." },
+            { x => x.ReasonPlaceholder, "e.g. Doesn't meet brand guidelines; not moving forward with this production." },
+            { x => x.ReasonRequired, true },
+            { x => x.ConfirmLabel, "Reject" },
+            { x => x.ConfirmColor, Color.Error },
+            { x => x.Icon, Icons.Material.Filled.Close },
+            { x => x.IconColor, Color.Error }
         };
-        var options = new DialogOptions
-        {
-            CloseOnEscapeKey = true,
-            MaxWidth = MaxWidth.Large,
-            FullWidth = true
-        };
-        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ProductionDetailDialog>(prod.Title, parameters, options);
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ApprovalDecisionDialog>(
+            "Reject this version", parameters, options);
         var result = await dialog.Result;
-        if (result != null && !result.Canceled)
+        if (result is null || result.Canceled)
         {
-            await LoadDataAsync();
+            return;
+        }
+
+        await DecideAsync(approval, approved: false, reason: (string)result.Data!, isRegenerationRequest: false);
+    }
+
+    private async Task RequestRegenerationAsync(PendingApprovalModel approval)
+    {
+        var parameters = new DialogParameters<AutoCast.Web.Components.Production.ApprovalDecisionDialog>
+        {
+            { x => x.Title, "Request regeneration" },
+            { x => x.Prompt, $"This tells the pipeline the {approval.Gate.ToLowerInvariant()} needs a fresh pass, rather than an outright rejection. It still fails the current run non-retryably - creating a new revision (e.g. editing the script, or re-rendering) will need a fresh approval of its own." },
+            { x => x.ReasonPlaceholder, "e.g. Pacing drags in the middle section; tighten it up." },
+            { x => x.ReasonRequired, false },
+            { x => x.ConfirmLabel, "Request regeneration" },
+            { x => x.ConfirmColor, Color.Warning },
+            { x => x.Icon, Icons.Material.Filled.Autorenew },
+            { x => x.IconColor, Color.Warning }
+        };
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AutoCast.Web.Components.Production.ApprovalDecisionDialog>(
+            "Request regeneration", parameters, options);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled)
+        {
+            return;
+        }
+
+        var reason = (string)result.Data!;
+        await DecideAsync(approval, approved: false, reason: string.IsNullOrWhiteSpace(reason) ? null : reason, isRegenerationRequest: true);
+    }
+
+    private async Task DecideAsync(PendingApprovalModel approval, bool approved, string? reason, bool isRegenerationRequest)
+    {
+        if (_currentUserId is null || !_busyApprovalIds.Add(approval.ApprovalId))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await ProductionService.DecideWorkflowApprovalAsync(
+                approval.WorkflowExecutionId, approval.WorkflowStepId, approved, _currentUserId, reason,
+                CancellationToken.None, isRegenerationRequest);
+            Snackbar.Add(result.Message, result.Success ? Severity.Success : Severity.Error);
+            if (result.Success)
+            {
+                await LoadDataAsync();
+            }
+        }
+        finally
+        {
+            _busyApprovalIds.Remove(approval.ApprovalId);
         }
     }
+
+    private static Color GetFindingColor(string severity) => severity switch
+    {
+        "Critical" => Color.Error,
+        "High" => Color.Error,
+        "Medium" => Color.Warning,
+        "DurationOutOfTolerance" or "NoAudio" or "UnsupportedCodec" => Color.Error,
+        _ => Color.Info
+    };
 }

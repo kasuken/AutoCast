@@ -75,7 +75,8 @@ public sealed class ChannelService(IChannelRepository channelRepository) : IChan
 
     /// <summary>
     /// Loads a channel and verifies that <paramref name="actorUserId"/> owns it, without leaking
-    /// whether a channel owned by a different user exists.
+    /// whether a channel owned by a different user exists: a missing channel and one owned by
+    /// someone else both surface as the same <see cref="ChannelNotFoundException"/> (TASK-CHANNEL-05).
     /// </summary>
     private async Task<Channel> LoadAuthorizedChannelAsync(
         Guid channelId,
@@ -85,14 +86,9 @@ public sealed class ChannelService(IChannelRepository channelRepository) : IChan
         ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
 
         var channel = await _channelRepository.FindAsync(channelId, cancellationToken).ConfigureAwait(false);
-        if (channel is null)
+        if (channel is null || !string.Equals(channel.OwnerUserId, actorUserId, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("The channel was not found.");
-        }
-
-        if (!string.Equals(channel.OwnerUserId, actorUserId, StringComparison.Ordinal))
-        {
-            throw new UnauthorizedAccessException("The actor is not authorized to access this channel.");
+            throw new ChannelNotFoundException();
         }
 
         return channel;
