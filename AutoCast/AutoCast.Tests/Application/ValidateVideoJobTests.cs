@@ -21,10 +21,10 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenWithinToleranceAndValid_PassesAndRecordsNoFindings()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new FakeVideoValidationProvider();
         provider.Behavior.Mode = FakeProviderBehaviorMode.Succeed;
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -37,7 +37,7 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenDurationIsOutsideTolerance_FailsAndRecordsDurationFinding()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = true,
@@ -46,7 +46,7 @@ public sealed class ValidateVideoJobTests
             HasAudio = true,
             Codec = "h264"
         });
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -58,7 +58,7 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenVideoIsSilent_FailsAndRecordsNoAudioFinding()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = true,
@@ -67,7 +67,7 @@ public sealed class ValidateVideoJobTests
             HasAudio = false,
             Codec = "h264"
         });
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -78,13 +78,13 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenVideoIsCorrupt_FailsAndRecordsProviderFinding()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = false,
             Findings = ["ffprobe could not decode the video: moov atom not found"]
         });
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -98,14 +98,14 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenVideoIsTruncated_FailsAndRecordsProviderFinding()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = false,
             Findings = ["The video ends before the last expected scene."],
             ActualDuration = TimeSpan.FromSeconds(1)
         });
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -116,7 +116,7 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenCodecIsIncompatible_FailsAndRecordsProviderFinding()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var provider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = false,
@@ -125,7 +125,7 @@ public sealed class ValidateVideoJobTests
             HasAudio = true,
             Codec = "mpeg2video"
         });
-        var job = CreateJob(workflowRepository, provider);
+        var job = CreateJob(channelRepository, workflowRepository, provider);
 
         await job.RunAsync(DispatchMessage(production), CancellationToken.None);
 
@@ -136,13 +136,13 @@ public sealed class ValidateVideoJobTests
     [Fact]
     public async Task RunAsync_WhenRetriedAfterFailure_ReplacesPriorFindingsRatherThanAccumulating()
     {
-        var (workflowRepository, production, render) = CreateFixture();
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
         var failingProvider = new ScriptedVideoValidationProvider(new VideoValidationResult
         {
             IsValid = false,
             Findings = ["first failure"]
         });
-        var job = CreateJob(workflowRepository, failingProvider);
+        var job = CreateJob(channelRepository, workflowRepository, failingProvider);
         await job.RunAsync(DispatchMessage(production), CancellationToken.None);
         Assert.Single(render.ValidationFindings);
 
@@ -153,7 +153,7 @@ public sealed class ValidateVideoJobTests
             ActualDuration = TimeSpan.FromSeconds(ExpectedDurationSeconds),
             HasAudio = true
         });
-        var secondJob = CreateJob(workflowRepository, passingProvider);
+        var secondJob = CreateJob(channelRepository, workflowRepository, passingProvider);
         var outcome = await secondJob.RunAsync(DispatchMessage(production), CancellationToken.None);
 
         Assert.True(outcome.IsSuccess);
@@ -161,7 +161,34 @@ public sealed class ValidateVideoJobTests
         Assert.Equal(true, render.LastValidationPassed);
     }
 
-    private static (InMemoryWorkflowExecutionRepository WorkflowRepository, Production Production, VideoRender Render) CreateFixture()
+    [Fact]
+    public async Task RunAsync_WhenVideoGateRequiresApproval_PausesTheStepInsteadOfCompletingIt()
+    {
+        var (channelRepository, workflowRepository, production, render) = CreateFixture();
+        var provider = new FakeVideoValidationProvider();
+        provider.Behavior.Mode = FakeProviderBehaviorMode.Succeed;
+        var approvalGateEvaluator = new FakeApprovalGateEvaluator().RequireApprovalFor(ApprovalGate.Video);
+        var job = new ValidateVideoJob(
+            workflowRepository, channelRepository, provider, approvalGateEvaluator, new MediaOptions(),
+            new FakeTimeProvider(DomainTestData.At(20)), NullLogger<ValidateVideoJob>.Instance);
+
+        var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
+
+        Assert.True(outcome.IsSuccess);
+        Assert.True(outcome.Value!.PausedForApproval);
+        Assert.Equal(true, render.LastValidationPassed);
+        Assert.Equal(ProductionState.WaitingForApproval, production.State);
+        var approval = Assert.Single(production.Approvals);
+        Assert.Equal(ApprovalGate.Video, approval.Gate);
+        Assert.Equal(render.VersionNumber, approval.ArtifactVersion);
+        var step = production.WorkflowExecutions.Single().Steps
+            .Where(candidate => candidate.Key == MediaWorkflowStepKeys.ValidateVideo)
+            .OrderByDescending(candidate => candidate.AttemptNumber)
+            .First();
+        Assert.Equal(WorkflowStepStatus.WaitingForApproval, step.Status);
+    }
+
+    private static (InMemoryChannelRepository ChannelRepository, InMemoryWorkflowExecutionRepository WorkflowRepository, Production Production, VideoRender Render) CreateFixture()
     {
         var channel = DomainTestData.CreateChannel();
         var idea = channel.AddIdea(
@@ -192,8 +219,10 @@ public sealed class ValidateVideoJobTests
         production.StartWorkflowStep(
             production.WorkflowExecutions.Single().Id, MediaWorkflowStepKeys.ValidateVideo, DomainTestData.At(13), null);
 
+        var channelRepository = new InMemoryChannelRepository();
+        channelRepository.Seed(channel);
         var workflowRepository = new InMemoryWorkflowExecutionRepository(production);
-        return (workflowRepository, production, render);
+        return (channelRepository, workflowRepository, production, render);
     }
 
     private static WorkflowStepDispatchMessage DispatchMessage(Production production)
@@ -207,8 +236,11 @@ public sealed class ValidateVideoJobTests
             production.Id, execution.Id, step.Id, step.Key, step.AttemptNumber, null, DomainTestData.At(14));
     }
 
-    private static ValidateVideoJob CreateJob(InMemoryWorkflowExecutionRepository workflowRepository, IVideoValidationProvider provider) =>
-        new(workflowRepository, provider, new MediaOptions(), new FakeTimeProvider(DomainTestData.At(20)), NullLogger<ValidateVideoJob>.Instance);
+    private static ValidateVideoJob CreateJob(
+        InMemoryChannelRepository channelRepository, InMemoryWorkflowExecutionRepository workflowRepository, IVideoValidationProvider provider) =>
+        new(
+            workflowRepository, channelRepository, provider, new FakeApprovalGateEvaluator(), new MediaOptions(),
+            new FakeTimeProvider(DomainTestData.At(20)), NullLogger<ValidateVideoJob>.Instance);
 
     private sealed class ScriptedVideoValidationProvider(VideoValidationResult result) : IVideoValidationProvider
     {

@@ -54,6 +54,7 @@ public sealed class GenerateMetadataJob(
     IChannelRepository channelRepository,
     ILLMProvider llmProvider,
     IArtifactStorage artifactStorage,
+    IApprovalGateEvaluator approvalGateEvaluator,
     MetadataOptions options,
     TimeProvider timeProvider,
     ILogger<GenerateMetadataJob> logger) : IWorkflowStepHandler
@@ -68,6 +69,9 @@ public sealed class GenerateMetadataJob(
 
     private readonly ILLMProvider _llmProvider = llmProvider ?? throw new ArgumentNullException(nameof(llmProvider));
     private readonly IArtifactStorage _artifactStorage = artifactStorage ?? throw new ArgumentNullException(nameof(artifactStorage));
+
+    private readonly IApprovalGateEvaluator _approvalGateEvaluator =
+        approvalGateEvaluator ?? throw new ArgumentNullException(nameof(approvalGateEvaluator));
     private readonly MetadataOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     private readonly ILogger<GenerateMetadataJob> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -100,9 +104,11 @@ public sealed class GenerateMetadataJob(
             return Failed(message.WorkflowStepId, "No ready script exists for this production yet.");
         }
 
-        var versionNumber = production.PublicationMetadataVersions.Count == 0
-            ? 1
-            : production.PublicationMetadataVersions.Max(metadata => metadata.VersionNumber) + 1;
+        var previousVersionNumber = production.PublicationMetadataVersions
+            .Select(metadata => metadata.VersionNumber)
+            .DefaultIfEmpty(0)
+            .Max();
+        var versionNumber = previousVersionNumber + 1;
 
         var request = new MetadataGenerationRequest
         {
@@ -163,6 +169,22 @@ public sealed class GenerateMetadataJob(
 
             production.SelectTitleCandidate(metadata.Id, selectedDomainCandidateId.Value, now);
             production.MarkMetadataReady(metadata.Id, now);
+
+            // TASK-APPROVAL-03: this new version supersedes the previous one. If a Metadata-gate
+            // approval was ever requested for that prior version (pending or already approved), it
+            // must not be able to unblock this new version - defensive, since no known orchestration
+            // in this codebase re-runs this handler for a production already past a granted
+            // Metadata-gate approval, but the invalidation itself is a safe no-op when nothing
+            // matches.
+            if (previousVersionNumber > 0)
+            {
+                production.InvalidateApprovals(
+                    ApprovalGate.Metadata,
+                    previousVersionNumber,
+                    channel.OwnerUserId,
+                    "Superseded by a newly generated publication metadata version.",
+                    now);
+            }
         }
         catch (DomainRuleViolationException ex)
         {
@@ -213,7 +235,23 @@ public sealed class GenerateMetadataJob(
             AzureOpenAiLlmProvider.ProviderName,
             AzureOpenAiLlmProvider.MetadataPromptVersion);
 
-        return ProviderOutcome<WorkflowStageEffectResult>.Success(new WorkflowStageEffectResult(asset.Id));
+        // TASK-APPROVAL-01: the Metadata gate is evaluated once the canonical metadata artifact is
+        // fully persisted (domain + blob storage), so a paused reviewer sees exactly what would
+        // otherwise be uploaded. In Full Auto, or with the Metadata gate off in Review Mode (DISC-03's
+        // default), this is a no-op and the stage proceeds exactly as it always has.
+        var pausedForApproval = StageApprovalGate.RequestIfRequired(
+            _approvalGateEvaluator,
+            production,
+            channel.Profile,
+            message.WorkflowExecutionId,
+            message.WorkflowStepId,
+            ApprovalGate.Metadata,
+            metadata.VersionNumber,
+            channel.OwnerUserId,
+            now);
+
+        return ProviderOutcome<WorkflowStageEffectResult>.Success(
+            new WorkflowStageEffectResult(asset.Id, PausedForApproval: pausedForApproval));
     }
 
     private static ProviderOutcome<WorkflowStageEffectResult> Failed(Guid correlationId, string message) =>

@@ -114,6 +114,62 @@ public sealed class GenerateMetadataJobTests : IDisposable
         Assert.Empty(production.PublicationMetadataVersions);
     }
 
+    [Fact]
+    public async Task RunAsync_WhenMetadataGateRequiresApproval_PausesTheStepInsteadOfCompletingIt()
+    {
+        var (channelRepository, workflowRepository, production) = CreateFixture();
+        var provider = new FakeLlmProvider();
+        var storage = CreateArtifactStorage();
+        var approvalGateEvaluator = new FakeApprovalGateEvaluator().RequireApprovalFor(ApprovalGate.Metadata);
+        var job = CreateJob(channelRepository, workflowRepository, provider, storage, approvalGateEvaluator);
+
+        var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
+
+        Assert.True(outcome.IsSuccess);
+        Assert.True(outcome.Value!.PausedForApproval);
+        var metadata = Assert.Single(production.PublicationMetadataVersions);
+        Assert.Equal(ProductionState.WaitingForApproval, production.State);
+        var approval = Assert.Single(production.Approvals);
+        Assert.Equal(ApprovalGate.Metadata, approval.Gate);
+        Assert.Equal(metadata.VersionNumber, approval.ArtifactVersion);
+        var step = production.WorkflowExecutions.Single().Steps
+            .Where(candidate => candidate.Key == MetadataWorkflowStepKeys.GenerateMetadata)
+            .OrderByDescending(candidate => candidate.AttemptNumber)
+            .First();
+        Assert.Equal(WorkflowStepStatus.WaitingForApproval, step.Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenRunAgainAfterAPriorApproval_InvalidatesThatApprovalOnTheSupersededVersion()
+    {
+        // TASK-APPROVAL-03: a metadata regeneration must not leave a stale approval (already
+        // granted for the version it replaces) able to be mistaken for approval of the new version.
+        var (channelRepository, workflowRepository, production) = CreateFixture();
+        var provider = new FakeLlmProvider();
+        var storage = CreateArtifactStorage();
+        var job = CreateJob(channelRepository, workflowRepository, provider, storage);
+
+        var first = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
+        Assert.True(first.IsSuccess);
+        var firstVersion = production.PublicationMetadataVersions.Single().VersionNumber;
+
+        // Simulate an operator having already approved the first version out-of-band (the gate
+        // evaluator in this test never actually requires it, so RequestApproval/DecideApproval are
+        // called directly rather than through a paused workflow step).
+        var approval = production.RequestApproval(ApprovalGate.Metadata, firstVersion, "owner", DomainTestData.At(10));
+        production.DecideApproval(approval.Id, ApprovalDecision.Approved, "owner", null, DomainTestData.At(10));
+
+        var second = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
+        Assert.True(second.IsSuccess, second.IsSuccess ? null : second.Failure!.Message);
+
+        var reloadedFirstApproval = production.Approvals.Single(a => a.Id == approval.Id);
+        Assert.Equal(ApprovalDecision.Invalidated, reloadedFirstApproval.Decision);
+
+        var secondVersion = production.PublicationMetadataVersions.Max(m => m.VersionNumber);
+        Assert.NotEqual(firstVersion, secondVersion);
+        Assert.DoesNotContain(production.Approvals, a => a.ArtifactVersion == secondVersion);
+    }
+
     private ArtifactStorageService CreateArtifactStorage() => new(new LocalFileSystemAssetStorage(_storageRoot));
 
     private static (InMemoryChannelRepository ChannelRepository, InMemoryWorkflowExecutionRepository WorkflowRepository, Production Production)
@@ -160,12 +216,14 @@ public sealed class GenerateMetadataJobTests : IDisposable
         InMemoryChannelRepository channelRepository,
         InMemoryWorkflowExecutionRepository workflowRepository,
         ILLMProvider provider,
-        IArtifactStorage storage) =>
+        IArtifactStorage storage,
+        IApprovalGateEvaluator? approvalGateEvaluator = null) =>
         new(
             workflowRepository,
             channelRepository,
             provider,
             storage,
+            approvalGateEvaluator ?? new FakeApprovalGateEvaluator(),
             new MetadataOptions { TitleCandidateCount = 2 },
             new FakeTimeProvider(DomainTestData.At(10)),
             NullLogger<GenerateMetadataJob>.Instance);

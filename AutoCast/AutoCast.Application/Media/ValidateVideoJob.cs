@@ -45,7 +45,9 @@ namespace AutoCast.Application.Media;
 /// </remarks>
 public sealed class ValidateVideoJob(
     IWorkflowExecutionRepository workflowExecutionRepository,
+    IChannelRepository channelRepository,
     IVideoValidationProvider videoValidationProvider,
+    IApprovalGateEvaluator approvalGateEvaluator,
     MediaOptions options,
     TimeProvider timeProvider,
     ILogger<ValidateVideoJob> logger) : IWorkflowStepHandler
@@ -55,8 +57,14 @@ public sealed class ValidateVideoJob(
     private readonly IWorkflowExecutionRepository _workflowExecutionRepository =
         workflowExecutionRepository ?? throw new ArgumentNullException(nameof(workflowExecutionRepository));
 
+    private readonly IChannelRepository _channelRepository =
+        channelRepository ?? throw new ArgumentNullException(nameof(channelRepository));
+
     private readonly IVideoValidationProvider _videoValidationProvider =
         videoValidationProvider ?? throw new ArgumentNullException(nameof(videoValidationProvider));
+
+    private readonly IApprovalGateEvaluator _approvalGateEvaluator =
+        approvalGateEvaluator ?? throw new ArgumentNullException(nameof(approvalGateEvaluator));
 
     private readonly MediaOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
@@ -76,6 +84,10 @@ public sealed class ValidateVideoJob(
             .ConfigureAwait(false)
             ?? throw new WorkflowStepDispatchException(
                 $"Workflow execution '{message.WorkflowExecutionId}' does not exist.", isPermanent: true);
+
+        var channel = await _channelRepository.FindAsync(production.ChannelId, cancellationToken).ConfigureAwait(false)
+            ?? throw new WorkflowStepDispatchException(
+                $"Channel '{production.ChannelId}' owning production '{production.Id}' does not exist.", isPermanent: true);
 
         var render = production.VideoRenders.OrderByDescending(candidate => candidate.VersionNumber).FirstOrDefault();
         if (render is null || render.OutputAssetId is null)
@@ -160,7 +172,24 @@ public sealed class ValidateVideoJob(
             "Final-video validation passed for render version {VersionNumber} of production {ProductionId}.",
             render.VersionNumber,
             production.Id);
-        return ProviderOutcome<WorkflowStageEffectResult>.Success(new WorkflowStageEffectResult(finalVideoAsset.Id));
+
+        // TASK-APPROVAL-01: the Video gate is evaluated right where the render is decided valid,
+        // before this step's completion lets the (future) orchestration move on to metadata
+        // generation. In Full Auto, or with the Video gate off in Review Mode, this is a no-op and
+        // the stage proceeds exactly as it always has.
+        var pausedForApproval = StageApprovalGate.RequestIfRequired(
+            _approvalGateEvaluator,
+            production,
+            channel.Profile,
+            message.WorkflowExecutionId,
+            message.WorkflowStepId,
+            ApprovalGate.Video,
+            render.VersionNumber,
+            channel.OwnerUserId,
+            now);
+
+        return ProviderOutcome<WorkflowStageEffectResult>.Success(
+            new WorkflowStageEffectResult(finalVideoAsset.Id, PausedForApproval: pausedForApproval));
     }
 
     private int EstimateNarrationDurationSeconds(Script script)

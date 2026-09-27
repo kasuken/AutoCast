@@ -136,6 +136,32 @@ public sealed class ReviewScriptJobTests
         Assert.Empty(production.Scripts.Single().Reviews);
     }
 
+    [Fact]
+    public async Task RunAsync_WhenScriptGateRequiresApproval_PausesTheStepInsteadOfCompletingIt()
+    {
+        var (channelRepository, workflowRepository, production, _) = CreateFixture(OnTargetHook, wordsPerSection: 1490);
+        var provider = new FakeLlmProvider();
+        var approvalGateEvaluator = new FakeApprovalGateEvaluator().RequireApprovalFor(ApprovalGate.Script);
+        var job = CreateJob(channelRepository, workflowRepository, provider, approvalGateEvaluator);
+
+        var outcome = await job.RunAsync(DispatchMessage(production), CancellationToken.None);
+
+        Assert.True(outcome.IsSuccess);
+        Assert.True(outcome.Value!.PausedForApproval);
+        var script = production.Scripts.Single();
+        Assert.Equal(ScriptStatus.Ready, script.Status);
+        Assert.Equal(ProductionState.WaitingForApproval, production.State);
+        var approval = Assert.Single(production.Approvals);
+        Assert.Equal(ApprovalGate.Script, approval.Gate);
+        Assert.Equal(script.VersionNumber, approval.ArtifactVersion);
+        Assert.Equal(ApprovalDecision.Pending, approval.Decision);
+        var step = production.WorkflowExecutions.Single().Steps
+            .Where(candidate => candidate.Key == ContentWorkflowStepKeys.ReviewScript)
+            .OrderByDescending(candidate => candidate.AttemptNumber)
+            .First();
+        Assert.Equal(WorkflowStepStatus.WaitingForApproval, step.Status);
+    }
+
     private static (InMemoryChannelRepository ChannelRepository, InMemoryWorkflowExecutionRepository WorkflowRepository, Production Production, Channel Channel)
         CreateFixture(string hook, int wordsPerSection)
     {
@@ -186,11 +212,13 @@ public sealed class ReviewScriptJobTests
     private static ReviewScriptJob CreateJob(
         InMemoryChannelRepository channelRepository,
         InMemoryWorkflowExecutionRepository workflowRepository,
-        ILLMProvider provider) =>
+        ILLMProvider provider,
+        IApprovalGateEvaluator? approvalGateEvaluator = null) =>
         new(
             workflowRepository,
             channelRepository,
             provider,
+            approvalGateEvaluator ?? new FakeApprovalGateEvaluator(),
             new ContentQualityOptions(),
             new FakeTimeProvider(DomainTestData.At(20)),
             NullLogger<ReviewScriptJob>.Instance);

@@ -77,6 +77,17 @@ public sealed class Channel
         Touch(timestamp);
     }
 
+    /// <summary>
+    /// Individually toggles one approval gate's on/off value for this channel (TASK-APPROVAL-01,
+    /// DISC-03). Every gate remains togglable independent of <see cref="ChannelProfile.ApprovalMode"/>.
+    /// </summary>
+    public void SetApprovalGateEnabled(ApprovalGate gate, bool enabled, DateTimeOffset changedAtUtc)
+    {
+        var timestamp = EnsureTouchable(changedAtUtc);
+        Profile.SetGateEnabled(gate, enabled);
+        Touch(timestamp);
+    }
+
     public ContentIdea AddIdea(
         string topic,
         string angle,

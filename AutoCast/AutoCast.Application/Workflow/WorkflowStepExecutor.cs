@@ -205,8 +205,21 @@ public sealed class WorkflowStepExecutor : IWorkflowStepExecutor
         var stepOutcomeTag = WorkflowTelemetry.Outcomes.Succeeded;
         if (outcome.IsSuccess)
         {
-            activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.Succeeded);
-            production.CompleteWorkflowStep(execution.Id, step.Id, outcome.Value!.OutputAssetId, completedAtUtc);
+            if (outcome.Value!.PausedForApproval)
+            {
+                // The stage effect itself already paused the step for approval (TASK-APPROVAL-01,
+                // via StageApprovalGate): Production.WaitWorkflowStepForApproval already moved the
+                // step to WaitingForApproval on this same, already-loaded production instance, so
+                // completing it here would both be wrong and fail EnsureWorkCanContinue's active-
+                // stage check. There is nothing further to do beyond persisting that pause below.
+                activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.WaitingForApproval);
+                stepOutcomeTag = WorkflowTelemetry.Outcomes.WaitingForApproval;
+            }
+            else
+            {
+                activity?.SetTag(WorkflowTelemetry.Tags.Outcome, WorkflowTelemetry.Outcomes.Succeeded);
+                production.CompleteWorkflowStep(execution.Id, step.Id, outcome.Value!.OutputAssetId, completedAtUtc);
+            }
         }
         else
         {

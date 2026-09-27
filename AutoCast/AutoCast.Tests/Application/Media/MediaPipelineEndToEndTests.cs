@@ -128,7 +128,8 @@ public sealed class MediaPipelineEndToEndTests : IDisposable
         Advance();
         RunStep(production, execution, MediaWorkflowStepKeys.ValidateVideo, DomainTestData.At(clock));
         var validateJob = new ValidateVideoJob(
-            workflowRepository, validationProvider, mediaOptions, timeProvider, NullLogger<ValidateVideoJob>.Instance);
+            workflowRepository, channelRepository, validationProvider, new FakeApprovalGateEvaluator(), mediaOptions, timeProvider,
+            NullLogger<ValidateVideoJob>.Instance);
         var validateOutcome = await validateJob.RunAsync(LatestDispatch(production, MediaWorkflowStepKeys.ValidateVideo), CancellationToken.None);
         Assert.True(validateOutcome.IsSuccess, validateOutcome.IsSuccess ? null : validateOutcome.Failure!.Message);
         Assert.Equal(true, render.LastValidationPassed);

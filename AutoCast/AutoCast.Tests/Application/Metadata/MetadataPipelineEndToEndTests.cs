@@ -120,7 +120,8 @@ public sealed class MetadataPipelineEndToEndTests : IDisposable
         // --- Stage 3: structured publication metadata ---
         RunStep(production, execution, MetadataWorkflowStepKeys.GenerateMetadata, Advance());
         var metadataJob = new GenerateMetadataJob(
-            workflowRepository, channelRepository, llmProvider, artifactStorage, metadataOptions, timeProvider,
+            workflowRepository, channelRepository, llmProvider, artifactStorage, new FakeApprovalGateEvaluator(),
+            metadataOptions, timeProvider,
             NullLogger<GenerateMetadataJob>.Instance);
         var metadataOutcome = await metadataJob.RunAsync(LatestDispatch(production, MetadataWorkflowStepKeys.GenerateMetadata), CancellationToken.None);
         Assert.True(metadataOutcome.IsSuccess, metadataOutcome.IsSuccess ? null : metadataOutcome.Failure!.Message);

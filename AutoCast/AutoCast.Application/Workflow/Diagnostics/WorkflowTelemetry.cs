@@ -121,6 +121,12 @@ public static class WorkflowTelemetry
 
         /// <summary>The step attempt was interrupted by a workflow cancellation request.</summary>
         public const string Cancelled = "cancelled";
+
+        /// <summary>
+        /// The step attempt's stage effect paused it for a pending approval (TASK-APPROVAL-01)
+        /// rather than completing it.
+        /// </summary>
+        public const string WaitingForApproval = "waiting-for-approval";
     }
 
     /// <summary>

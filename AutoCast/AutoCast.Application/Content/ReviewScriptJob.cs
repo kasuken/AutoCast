@@ -34,6 +34,7 @@ public sealed class ReviewScriptJob(
     IWorkflowExecutionRepository workflowExecutionRepository,
     IChannelRepository channelRepository,
     ILLMProvider llmProvider,
+    IApprovalGateEvaluator approvalGateEvaluator,
     ContentQualityOptions qualityOptions,
     TimeProvider timeProvider,
     ILogger<ReviewScriptJob> logger) : IWorkflowStepHandler
@@ -47,6 +48,9 @@ public sealed class ReviewScriptJob(
         channelRepository ?? throw new ArgumentNullException(nameof(channelRepository));
 
     private readonly ILLMProvider _llmProvider = llmProvider ?? throw new ArgumentNullException(nameof(llmProvider));
+
+    private readonly IApprovalGateEvaluator _approvalGateEvaluator =
+        approvalGateEvaluator ?? throw new ArgumentNullException(nameof(approvalGateEvaluator));
 
     private readonly ContentQualityOptions _qualityOptions =
         qualityOptions ?? throw new ArgumentNullException(nameof(qualityOptions));
@@ -168,7 +172,24 @@ public sealed class ReviewScriptJob(
         if (disposition is ReviewDisposition.Pass or ReviewDisposition.Overridden)
         {
             production.MarkScriptReady(script.Id, now);
-            return ProviderOutcome<WorkflowStageEffectResult>.Success(new WorkflowStageEffectResult(null));
+
+            // TASK-APPROVAL-01: the Script gate is evaluated right where the script's artifact is
+            // decided to be ready, before this step's completion lets the (future) orchestration
+            // move on to rendering. In Full Auto, or with the Script gate off in Review Mode, this
+            // is a no-op and the stage proceeds exactly as it always has.
+            var pausedForApproval = StageApprovalGate.RequestIfRequired(
+                _approvalGateEvaluator,
+                production,
+                channel.Profile,
+                message.WorkflowExecutionId,
+                message.WorkflowStepId,
+                ApprovalGate.Script,
+                script.VersionNumber,
+                channel.OwnerUserId,
+                now);
+
+            return ProviderOutcome<WorkflowStageEffectResult>.Success(
+                new WorkflowStageEffectResult(null, PausedForApproval: pausedForApproval));
         }
 
         // The review is already persisted above (findings and disposition), so this failure is
