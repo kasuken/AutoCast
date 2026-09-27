@@ -84,6 +84,17 @@ public static class WorkflowTelemetry
         "autocast.workflow.step.retry_attempts",
         description: "Count of workflow-step retry attempts, tagged by stage and outcome.");
 
+    /// <summary>
+    /// Counts detected "stuck, failing, or delayed" conditions (TASK-OBS-05; GitHub issue #138),
+    /// tagged by <see cref="Tags.SignalKind"/> and, where applicable, the bounded stage key - the
+    /// queryable, alertable signal a future Azure Monitor alert rule attaches to, reusing this
+    /// existing Meter rather than a parallel one per <c>ProductionHealthMonitor</c>'s own
+    /// remarks.
+    /// </summary>
+    public static readonly Counter<long> ProductionHealthSignals = Meter.CreateCounter<long>(
+        "autocast.workflow.health_signal",
+        description: "Count of detected stuck/failing/delayed Production conditions, tagged by signal kind and stage.");
+
     /// <summary>Well-known, secret-free tag names applied to workflow-step activities and log scopes.</summary>
     public static class Tags
     {
@@ -104,6 +115,12 @@ public static class WorkflowTelemetry
 
         /// <summary>The outcome of the operation the activity represents (e.g. <c>"succeeded"</c>, <c>"failed"</c>).</summary>
         public const string Outcome = "autocast.workflow_step.outcome";
+
+        /// <summary>The owning <c>Channel</c> identifier (TASK-OBS-05).</summary>
+        public const string ChannelId = "autocast.channel.id";
+
+        /// <summary>The kind of detected health condition; one of <see cref="ProductionHealthSignalKind"/>'s names.</summary>
+        public const string SignalKind = "autocast.workflow.health_signal.kind";
     }
 
     /// <summary>

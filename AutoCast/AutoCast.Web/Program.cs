@@ -24,6 +24,7 @@ builder.Services.AddAutoCastObservability(builder.Configuration, "AutoCast.Web")
 builder.Services.AddAutoCastInfrastructure(builder.Configuration);
 builder.Services.AddAutoCastAssetStorage(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
+builder.Services.AddAutoCastProductionHealthMonitoring(builder.Configuration);
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
 builder.Services.AddAutoCastContentJobs();
 builder.Services.AddAutoCastMediaJobs();

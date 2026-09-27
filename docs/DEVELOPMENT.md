@@ -128,6 +128,26 @@ TASK-OBS-06 (GitHub issue #135) closes the gap the sections above leave open: ev
 
 Not in scope here: secure persistence of a YouTube OAuth token (`TASK-YT-03`, a separate, not-yet-implemented epic (`EPIC-YT`)) — this section covers the provider adapters and workflow/observability surfaces that exist today, not that future token store.
 
+### Detecting stuck, failing, or delayed Productions
+
+TASK-OBS-05 (GitHub issue #138) adds the application-level detection/emission a future Azure Monitor
+alert rule would attach to (actual alert-rule provisioning is out of scope — there is no
+infrastructure-as-code in this repo yet, see `EPIC-AZURE`). `AutoCast.Application.Workflow.Diagnostics.ProductionHealthDetector`
+runs on a recurring Hangfire job (`autocast-production-health-monitor`, registered by
+`AddAutoCastProductionHealthMonitoring`, on the `ProductionHealthMonitor:CronSchedule` cron — default
+every 5 minutes) and reports five conditions, each past a configurable threshold under the
+`ProductionHealthMonitor` configuration section: a `WorkflowStep` stuck `Running` or
+`WaitingForApproval`, a Production whose failure has exhausted its retry budget
+(`WorkflowRetryPolicy`), workflow-step dispatch backlog growth (read from Hangfire's own monitoring
+API via `IWorkflowBacklogProbe` — no new counter was introduced), and a `CalendarSlot` that missed its
+scheduled cadence. `ProductionHealthSignalEmitter` (a singleton, so its de-duplication state persists
+across cycles) turns each into a structured log record and a count on the `autocast.workflow.health_signal`
+metric (the same `AutoCast.Workflow` Meter `WorkflowTelemetry` already registers, not a parallel one),
+applying a re-arm interval so a persistently stuck condition does not re-alert every single cycle,
+while a condition that recovers and later recurs always re-alerts immediately. See
+`docs/RUNBOOK-production-health-signals.md` for what each condition means and how to locate the
+affected Production/step/slot from the emitted signal alone.
+
 ### Liveness and readiness
 
 `AutoCast.Web` exposes two unauthenticated health endpoints (`AddAutoCastHealthChecks()` in `AutoCast.Infrastructure/DependencyInjection/HealthChecksServiceCollectionExtensions.cs`, mapped in `Program.cs`), each returning a small JSON body (`{"status": "...", "checks": [{"name": "...", "status": "...", "description": "..."}]}`) with no connection string, secret, or exception detail:
