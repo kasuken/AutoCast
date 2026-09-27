@@ -144,9 +144,15 @@ public sealed class VideoRender
 
     internal void MarkCompleted(Guid outputAssetId, DateTimeOffset completedAtUtc)
     {
-        if (RemoteJobId is null || Status is not (VideoRenderStatus.Submitted or VideoRenderStatus.Running))
+        // Per-scene submission/polling (EPIC-MEDIA TASK-MEDIA-04/05) tracks each scene's own remote
+        // job independently on SceneBrief; this render-level RemoteJobId/Status no longer transitions
+        // through Submitted/Running for a whole render (there is no single render-level remote job
+        // any more), so completion is gated only on "every scene has its clip attached" (checked
+        // below) plus not already being a terminal outcome - not on the now-unused render-level
+        // Submitted/Running state.
+        if (Status is VideoRenderStatus.Completed or VideoRenderStatus.Cancelled)
         {
-            throw new DomainRuleViolationException("Only an active render can be completed.");
+            throw new DomainRuleViolationException("A completed or cancelled render cannot be completed again.");
         }
 
         if (outputAssetId == Guid.Empty)
