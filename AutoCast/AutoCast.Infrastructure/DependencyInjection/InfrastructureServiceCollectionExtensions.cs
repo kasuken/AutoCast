@@ -9,6 +9,7 @@ using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
 using AutoCast.Providers.Common;
 using AutoCast.Providers.Llm;
+using AutoCast.Providers.Video;
 using AutoCast.Providers.Voice;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -106,6 +107,19 @@ public static class InfrastructureServiceCollectionExtensions
         });
         services.AddHttpClient<IVoiceProvider, AzureSpeechVoiceProvider>(ConfigureAzureSpeechHttpClient);
 
+        services.AddOptions<RunPodOptions>()
+            .Configure(options => configuration.GetSection(RunPodOptions.SectionName).Bind(options))
+            .ValidateOnStart();
+
+        // RunPodVideoGenerator (TASK-MEDIA-03, DISC-07) fails closed per call with a Configuration
+        // outcome when EndpointId/ApiKey are missing, so no environment needs a different registration.
+        services.TryAddSingleton(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<RunPodOptions>>().Value;
+            return new RunPodProviderSettings(options.EndpointId, options.ApiKey);
+        });
+        services.AddHttpClient<IVideoGenerator, RunPodVideoGenerator>(ConfigureRunPodHttpClient);
+
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
@@ -146,6 +160,16 @@ public static class InfrastructureServiceCollectionExtensions
         var settings = serviceProvider.GetRequiredService<AzureSpeechProviderSettings>();
         if (!string.IsNullOrWhiteSpace(settings.Region) &&
             Uri.TryCreate($"https://{settings.Region}.tts.speech.microsoft.com/", UriKind.Absolute, out var baseUri))
+        {
+            httpClient.BaseAddress = baseUri;
+        }
+    }
+
+    private static void ConfigureRunPodHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+    {
+        var settings = serviceProvider.GetRequiredService<RunPodProviderSettings>();
+        if (!string.IsNullOrWhiteSpace(settings.EndpointId) &&
+            Uri.TryCreate($"https://api.runpod.ai/v2/{settings.EndpointId}/", UriKind.Absolute, out var baseUri))
         {
             httpClient.BaseAddress = baseUri;
         }
