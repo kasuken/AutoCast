@@ -31,6 +31,7 @@ public sealed class ValidateVideoJobTests
         Assert.True(outcome.IsSuccess);
         Assert.Equal(true, render.LastValidationPassed);
         Assert.Empty(render.ValidationFindings);
+        Assert.Equal(ExpectedDurationSeconds, render.ActualDurationSeconds);
     }
 
     [Fact]

@@ -362,15 +362,21 @@ public sealed class Production
         Touch(timestamp);
     }
 
-    /// <summary>Records a final-video validation outcome and its typed findings on the render (TASK-MEDIA-09, DISC-02).</summary>
+    /// <summary>
+    /// Records a final-video validation outcome and its typed findings on the render (TASK-MEDIA-09,
+    /// DISC-02). <paramref name="actualDurationSeconds"/> is the authoritative measured duration used
+    /// later to derive chapter timing (TASK-META-05); omit it when the validating provider could not
+    /// determine one.
+    /// </summary>
     public void RecordVideoValidation(
         Guid videoRenderId,
         bool isValid,
         IEnumerable<VideoValidationFindingDraft> findings,
-        DateTimeOffset validatedAtUtc)
+        DateTimeOffset validatedAtUtc,
+        int? actualDurationSeconds = null)
     {
         var timestamp = EnsureTouchable(validatedAtUtc);
-        GetVideoRender(videoRenderId).RecordValidation(isValid, findings, timestamp);
+        GetVideoRender(videoRenderId).RecordValidation(isValid, findings, timestamp, actualDurationSeconds);
         Touch(timestamp);
     }
 

@@ -132,9 +132,12 @@ public sealed class ValidateVideoJob(
             message => new VideoValidationFindingDraft(VideoValidationFindingKind.Other, message, null)));
 
         var now = _timeProvider.GetUtcNow();
+        var actualDurationSeconds = result.ActualDuration is { } duration
+            ? (int)Math.Round(duration.TotalSeconds, MidpointRounding.AwayFromZero)
+            : (int?)null;
         try
         {
-            production.RecordVideoValidation(render.Id, isValid, findings, now);
+            production.RecordVideoValidation(render.Id, isValid, findings, now, actualDurationSeconds);
         }
         catch (DomainRuleViolationException ex)
         {

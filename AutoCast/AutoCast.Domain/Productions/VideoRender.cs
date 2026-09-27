@@ -40,6 +40,15 @@ public sealed class VideoRender
     /// <summary>The UTC time of the most recent final-video validation; <see langword="null"/> before any validation has run.</summary>
     public DateTimeOffset? LastValidatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// The assembled video's actual measured duration, in whole seconds, as reported by the most
+    /// recent final-video validation (TASK-MEDIA-09); <see langword="null"/> before any validation
+    /// has run, or when the validating provider could not determine a duration. This is the
+    /// authoritative duration used to derive chapter timing (TASK-META-05) - never the pre-render
+    /// DISC-02 word-count estimate.
+    /// </summary>
+    public int? ActualDurationSeconds { get; private set; }
+
     private List<SceneBrief> SceneEntries { get; set; } = [];
     private List<VideoValidationFinding> ValidationFindingEntries { get; set; } = [];
 
@@ -201,7 +210,8 @@ public sealed class VideoRender
     /// findings with this attempt's - a failed validation never advances the owning production and
     /// never discards the render's clips; it only leaves a diagnosable record here.
     /// </summary>
-    internal void RecordValidation(bool isValid, IEnumerable<VideoValidationFindingDraft> findings, DateTimeOffset validatedAtUtc)
+    internal void RecordValidation(
+        bool isValid, IEnumerable<VideoValidationFindingDraft> findings, DateTimeOffset validatedAtUtc, int? actualDurationSeconds = null)
     {
         if (Status != VideoRenderStatus.Completed)
         {
@@ -228,8 +238,14 @@ public sealed class VideoRender
             ValidationFindingEntries.Add(new VideoValidationFinding(Id, draft.Kind, draft.Message, draft.SceneId, validatedAt));
         }
 
+        if (actualDurationSeconds is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(actualDurationSeconds), actualDurationSeconds, "The actual duration cannot be negative.");
+        }
+
         LastValidationPassed = isValid;
         LastValidatedAtUtc = validatedAt;
+        ActualDurationSeconds = actualDurationSeconds;
     }
 
     internal void Cancel(DateTimeOffset cancelledAtUtc)

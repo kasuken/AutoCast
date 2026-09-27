@@ -1383,6 +1383,9 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ActualDurationSeconds")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("CancelledAtUtc")
                         .HasColumnType("timestamp with time zone");
 

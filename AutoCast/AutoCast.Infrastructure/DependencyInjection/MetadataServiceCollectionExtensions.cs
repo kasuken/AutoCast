@@ -24,6 +24,7 @@ public static class MetadataServiceCollectionExtensions
         services.TryAddSingleton(new MetadataOptions());
         services.AddScoped<IWorkflowStepHandler, GenerateThumbnailsJob>();
         services.AddScoped<IWorkflowStepHandler, GenerateMetadataJob>();
+        services.AddScoped<IWorkflowStepHandler, GenerateChaptersJob>();
         services.AddScoped<IThumbnailSelectionService, ThumbnailSelectionService>();
         services.AddScoped<ITitleHistoryService, TitleHistoryService>();
 
