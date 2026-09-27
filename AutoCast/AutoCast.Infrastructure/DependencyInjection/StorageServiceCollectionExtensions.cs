@@ -1,3 +1,4 @@
+using AutoCast.Application.Storage;
 using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.Storage;
 using AutoCast.Providers.Storage;
@@ -44,6 +45,7 @@ public static class StorageServiceCollectionExtensions
                 _ => throw new InvalidOperationException($"Unsupported blob storage mode '{options.Mode}'.")
             };
         });
+        services.AddSingleton<IArtifactStorage, ArtifactStorageService>();
 
         return services;
     }
