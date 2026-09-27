@@ -176,6 +176,29 @@ public enum ScriptStatus
     Ready
 }
 
+/// <summary>
+/// The lifecycle status of a single <c>SceneBrief</c>'s remote render job, tracked independently of
+/// the owning <c>VideoRender</c>'s own rollup status (EPIC-MEDIA TASK-MEDIA-04/05/06): Wan 2.2
+/// renders one short clip per scene, so each scene needs its own submit/poll/complete/fail state.
+/// </summary>
+public enum SceneRenderStatus
+{
+    /// <summary>No remote render job has been submitted for this scene yet (or a prior attempt failed and a retry has not been submitted yet).</summary>
+    Pending = 1,
+
+    /// <summary>A remote render job has been submitted and accepted but has not started running.</summary>
+    Submitted,
+
+    /// <summary>The remote render job is actively running.</summary>
+    Running,
+
+    /// <summary>The remote render job finished successfully and its clip has been attached.</summary>
+    Completed,
+
+    /// <summary>The remote render job finished unsuccessfully, timed out, or exhausted its retry attempts.</summary>
+    Failed
+}
+
 public enum ThumbnailCandidateStatus
 {
     Generating = 1,

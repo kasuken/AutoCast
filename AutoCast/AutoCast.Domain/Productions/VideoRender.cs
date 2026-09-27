@@ -77,10 +77,28 @@ public sealed class VideoRender
 
     internal void AttachClip(Guid sceneId, ProductionAsset asset)
     {
-        var scene = SceneEntries.SingleOrDefault(candidate => candidate.Id == sceneId)
-            ?? throw new DomainRuleViolationException("The scene does not belong to this render.");
-        scene.AttachClip(asset);
+        GetScene(sceneId).AttachClip(asset);
     }
+
+    /// <summary>Submits (or idempotently re-acknowledges) a remote render job for one scene (TASK-MEDIA-04).</summary>
+    internal void SubmitScene(Guid sceneId, string remoteJobId, DateTimeOffset submittedAtUtc) =>
+        GetScene(sceneId).Submit(remoteJobId, submittedAtUtc);
+
+    /// <summary>Records that one scene's remote render job has started running (TASK-MEDIA-05).</summary>
+    internal void MarkSceneRunning(Guid sceneId, DateTimeOffset changedAtUtc) =>
+        GetScene(sceneId).MarkRunning(changedAtUtc);
+
+    /// <summary>Records that one scene's render completed; its clip must already be attached (TASK-MEDIA-06).</summary>
+    internal void MarkSceneCompleted(Guid sceneId, DateTimeOffset completedAtUtc) =>
+        GetScene(sceneId).MarkCompleted(completedAtUtc);
+
+    /// <summary>Records that one scene's render failed (TASK-MEDIA-05/06).</summary>
+    internal void MarkSceneFailed(Guid sceneId, string reason, DateTimeOffset failedAtUtc) =>
+        GetScene(sceneId).MarkFailed(reason, failedAtUtc);
+
+    private SceneBrief GetScene(Guid sceneId) =>
+        SceneEntries.SingleOrDefault(candidate => candidate.Id == sceneId)
+            ?? throw new DomainRuleViolationException("The scene does not belong to this render.");
 
     internal void Submit(string remoteJobId, DateTimeOffset submittedAtUtc)
     {

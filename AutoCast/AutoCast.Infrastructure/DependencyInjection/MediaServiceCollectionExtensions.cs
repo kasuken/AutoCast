@@ -23,6 +23,7 @@ public static class MediaServiceCollectionExtensions
         services.TryAddSingleton(new MediaOptions());
         services.AddScoped<IWorkflowStepHandler, GenerateAudioJob>();
         services.AddScoped<IWorkflowStepHandler, GenerateSceneBriefsJob>();
+        services.AddScoped<IWorkflowStepHandler, SubmitSceneRendersJob>();
 
         return services;
     }

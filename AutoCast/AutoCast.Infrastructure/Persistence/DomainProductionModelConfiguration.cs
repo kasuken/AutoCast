@@ -332,8 +332,13 @@ internal static class DomainProductionModelConfiguration
         scene.HasKey(entity => entity.Id);
         scene.HasAlternateKey(entity => new { entity.ProductionId, entity.Id });
         scene.Property(entity => entity.Prompt).HasMaxLength(4096).IsRequired();
+        scene.Property(entity => entity.RemoteJobId).HasMaxLength(512);
+        scene.Property(entity => entity.Status).IsRequired();
+        scene.Property(entity => entity.FailureReason).HasMaxLength(2048);
+        scene.Property(entity => entity.AttemptCount).IsRequired();
         scene.HasIndex(entity => new { entity.VideoRenderId, entity.Order }).IsUnique();
         scene.HasIndex(entity => new { entity.VideoRenderId, entity.ScriptSectionId }).IsUnique();
+        scene.HasIndex(entity => entity.RemoteJobId).IsUnique().HasFilter("\"RemoteJobId\" IS NOT NULL");
         scene.HasOne<Script>()
             .WithMany()
             .HasForeignKey(entity => new { entity.ProductionId, entity.ScriptId })

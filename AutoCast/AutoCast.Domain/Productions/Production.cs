@@ -292,6 +292,38 @@ public sealed class Production
         Touch(timestamp);
     }
 
+    /// <summary>Submits (or idempotently re-acknowledges) a remote render job for one scene (TASK-MEDIA-04).</summary>
+    public void SubmitSceneRender(Guid videoRenderId, Guid sceneId, string remoteJobId, DateTimeOffset submittedAtUtc)
+    {
+        var timestamp = EnsureTouchable(submittedAtUtc);
+        GetVideoRender(videoRenderId).SubmitScene(sceneId, remoteJobId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's remote render job has started running (TASK-MEDIA-05).</summary>
+    public void MarkSceneRenderRunning(Guid videoRenderId, Guid sceneId, DateTimeOffset changedAtUtc)
+    {
+        var timestamp = EnsureTouchable(changedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneRunning(sceneId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's render completed; its clip must already be attached via <see cref="AttachSceneClip"/> (TASK-MEDIA-06).</summary>
+    public void MarkSceneRenderCompleted(Guid videoRenderId, Guid sceneId, DateTimeOffset completedAtUtc)
+    {
+        var timestamp = EnsureTouchable(completedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneCompleted(sceneId, timestamp);
+        Touch(timestamp);
+    }
+
+    /// <summary>Records that one scene's render failed - reported by the provider, timed out, or exhausted its attempt cap (TASK-MEDIA-05/06).</summary>
+    public void MarkSceneRenderFailed(Guid videoRenderId, Guid sceneId, string reason, DateTimeOffset failedAtUtc)
+    {
+        var timestamp = EnsureTouchable(failedAtUtc);
+        GetVideoRender(videoRenderId).MarkSceneFailed(sceneId, reason, timestamp);
+        Touch(timestamp);
+    }
+
     public void SubmitVideoRender(Guid videoRenderId, string remoteJobId, DateTimeOffset submittedAtUtc)
     {
         var timestamp = EnsureTouchable(submittedAtUtc);
