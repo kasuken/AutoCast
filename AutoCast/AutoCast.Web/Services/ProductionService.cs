@@ -370,7 +370,8 @@ public class ProductionService : IProductionService
         bool approved,
         string actorUserId,
         string? reason = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isRegenerationRequest = false)
     {
         try
         {
@@ -379,13 +380,16 @@ public class ProductionService : IProductionService
             // recognized as a duplicate rather than applied twice (EPIC-WF TASK-WF-08).
             var decisionIdempotencyKey = $"{stepId:N}:{approved}";
             var result = await _approvalGateService
-                .RecordDecisionAsync(workflowExecutionId, stepId, approved, actorUserId, decisionIdempotencyKey, reason, cancellationToken)
+                .RecordDecisionAsync(
+                    workflowExecutionId, stepId, approved, actorUserId, decisionIdempotencyKey, reason, cancellationToken,
+                    isRegenerationRequest)
                 .ConfigureAwait(false);
 
             return result.Outcome switch
             {
                 ApprovalDecisionOutcome.Approved => new WorkflowStepActionResult(true, "The step was approved and resumed."),
-                ApprovalDecisionOutcome.Rejected => new WorkflowStepActionResult(true, "The step was rejected and marked failed."),
+                ApprovalDecisionOutcome.Rejected => new WorkflowStepActionResult(
+                    true, isRegenerationRequest ? "Regeneration was requested; the step was marked failed." : "The step was rejected and marked failed."),
                 _ => new WorkflowStepActionResult(
                     false,
                     "This step is no longer waiting for approval; it may already have been decided, retried, or cancelled."),
@@ -393,13 +397,20 @@ public class ProductionService : IProductionService
         }
         catch (UnauthorizedAccessException)
         {
-            return new WorkflowStepActionResult(false, "You are not authorized to decide on this step.");
+            // Matches ChannelService.LoadAuthorizedChannelAsync's indistinguishable pattern
+            // (TASK-APPROVAL-02): a wrong actor and a step that simply doesn't exist must not be
+            // told apart, or an unauthorized caller could probe for which step/execution ids are
+            // real by comparing messages.
+            return NotFoundOrNotAuthorizedResult;
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
-            return new WorkflowStepActionResult(false, ex.Message);
+            return NotFoundOrNotAuthorizedResult;
         }
     }
+
+    private static readonly WorkflowStepActionResult NotFoundOrNotAuthorizedResult = new(
+        false, "This step does not exist or you are not authorized to decide on it.");
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ResearchDocumentModel>> GetResearchDocumentsAsync(

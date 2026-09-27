@@ -99,6 +99,12 @@ public interface IProductionService
     /// <param name="approved"><see langword="true"/> to approve; <see langword="false"/> to reject.</param>
     /// <param name="actorUserId">The identifier of the reviewing user.</param>
     /// <param name="reason">An optional human-readable reason, primarily useful for rejections.</param>
+    /// <param name="isRegenerationRequest">
+    /// <see langword="true"/> when a rejection is a "request regeneration" rather than an outright
+    /// kill (TASK-APPROVAL-02) - the reason is stored tagged so it can be told apart later; see
+    /// <see cref="AutoCast.Application.Workflow.RegenerationRequest"/>. Ignored when
+    /// <paramref name="approved"/> is <see langword="true"/>.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     Task<WorkflowStepActionResult> DecideWorkflowApprovalAsync(
         Guid workflowExecutionId,
@@ -106,7 +112,8 @@ public interface IProductionService
         bool approved,
         string actorUserId,
         string? reason = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool isRegenerationRequest = false);
 
     /// <summary>
     /// Loads every persisted research document version for a production, most recent first
