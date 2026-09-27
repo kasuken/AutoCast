@@ -7,6 +7,7 @@ using AutoCast.Infrastructure.Configuration;
 using AutoCast.Infrastructure.HealthChecks;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
+using AutoCast.Providers.Assembly;
 using AutoCast.Providers.Common;
 using AutoCast.Providers.Llm;
 using AutoCast.Providers.Video;
@@ -119,6 +120,22 @@ public static class InfrastructureServiceCollectionExtensions
             return new RunPodProviderSettings(options.EndpointId, options.ApiKey);
         });
         services.AddHttpClient<IVideoGenerator, RunPodVideoGenerator>(ConfigureRunPodHttpClient);
+
+        services.AddOptions<FfmpegOptions>()
+            .Configure(options => configuration.GetSection(FfmpegOptions.SectionName).Bind(options))
+            .ValidateOnStart();
+
+        // FfmpegVideoAssemblyProvider (TASK-MEDIA-07, DISC-05) shells out to a locally-available
+        // ffmpeg binary from within the Worker's own process; SystemProcessRunner is the real
+        // IProcessRunner seam it is invoked through.
+        services.TryAddSingleton(serviceProvider =>
+        {
+            var ffmpegOptions = serviceProvider.GetRequiredService<IOptions<FfmpegOptions>>().Value;
+            return new FfmpegProviderSettings(
+                ffmpegOptions.ExecutablePath, ffmpegOptions.TempRootPath, TimeSpan.FromSeconds(ffmpegOptions.ProcessTimeoutSeconds));
+        });
+        services.TryAddSingleton<IProcessRunner, SystemProcessRunner>();
+        services.TryAddSingleton<IVideoAssemblyProvider, FfmpegVideoAssemblyProvider>();
 
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
