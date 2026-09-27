@@ -229,5 +229,9 @@ public sealed class ReviewScriptJobTests
                 request.Script.VersionNumber, disposition, "Stub", DateTimeOffset.UtcNow, findings, request.ReviewNumber);
             return Task.FromResult(ProviderOutcome<ScriptReviewArtifact>.Success(artifact));
         }
+
+        public Task<ProviderOutcome<PublicationMetadataArtifact>> GenerateMetadataAsync(
+            MetadataGenerationRequest request, ProviderCallOptions options, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

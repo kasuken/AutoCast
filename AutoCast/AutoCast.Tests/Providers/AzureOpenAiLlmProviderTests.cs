@@ -213,6 +213,80 @@ public sealed class AzureOpenAiLlmProviderTests
         Assert.Equal(ReviewDisposition.Pass, outcome.Value!.Disposition);
     }
 
+    [Fact]
+    public async Task GenerateMetadataAsync_WhenModelReturnsValidJson_ProducesArtifactWithSelectedTitle()
+    {
+        var handler = new FakeHttpMessageHandler(_ => JsonResponse(HttpStatusCode.OK, ChatEnvelope(new
+        {
+            titleCandidates = new object[]
+            {
+                new { title = "How Rainbows Really Form", style = "curiosity" },
+                new { title = "The Physics Behind Rainbows", style = "educational" }
+            },
+            description = "A description of rainbows.",
+            tags = new[] { "science", "rainbows" },
+            hashtags = new[] { "#science" },
+            playlistRecommendation = (string?)null,
+            pinnedCommentDraft = (string?)null,
+            shortDescription = "Rainbows explained.",
+            socialPromotionText = (string?)null,
+            thumbnailPrompt = "A vivid rainbow over a droplet."
+        })));
+        var provider = CreateProvider(handler, ValidSettings());
+
+        var outcome = await provider.GenerateMetadataAsync(MetadataRequest(), Options, CancellationToken.None);
+
+        Assert.True(outcome.IsSuccess);
+        var artifact = outcome.Value!;
+        Assert.Equal(2, artifact.TitleCandidates.Count);
+        Assert.Equal(artifact.TitleCandidates[0].Id, artifact.SelectedTitleCandidateId);
+        Assert.Empty(artifact.Chapters);
+        Assert.Equal("A description of rainbows.", artifact.Description);
+    }
+
+    [Fact]
+    public async Task GenerateMetadataAsync_WhenModelOmitsTitleCandidates_FailsWithValidationCategory()
+    {
+        var handler = new FakeHttpMessageHandler(_ => JsonResponse(HttpStatusCode.OK, ChatEnvelope(new
+        {
+            titleCandidates = Array.Empty<object>(),
+            description = "A description.",
+            tags = Array.Empty<string>(),
+            hashtags = Array.Empty<string>(),
+            shortDescription = "Short.",
+            thumbnailPrompt = "Prompt."
+        })));
+        var provider = CreateProvider(handler, ValidSettings());
+
+        var outcome = await provider.GenerateMetadataAsync(MetadataRequest(), Options, CancellationToken.None);
+
+        Assert.False(outcome.IsSuccess);
+        Assert.Equal(ProviderFailureCategory.Validation, outcome.Failure!.Category);
+    }
+
+    [Fact]
+    public async Task GenerateMetadataAsync_WhenNotConfigured_FailsClosedWithoutCallingHttp()
+    {
+        var handler = new FakeHttpMessageHandler(_ => throw new InvalidOperationException("Should not be called."));
+        var provider = CreateProvider(handler, new AzureOpenAiProviderSettings(null, null, null));
+
+        var outcome = await provider.GenerateMetadataAsync(MetadataRequest(), Options, CancellationToken.None);
+
+        Assert.False(outcome.IsSuccess);
+        Assert.Equal(ProviderFailureCategory.Configuration, outcome.Failure!.Category);
+        Assert.Empty(handler.Requests);
+    }
+
+    private static MetadataGenerationRequest MetadataRequest() => new()
+    {
+        Topic = BuildTopicArtifact(),
+        Script = ScriptArtifactWithTwoSections(),
+        Tone = "Friendly",
+        CallToActionGuidance = "Ask viewers to subscribe.",
+        TitleCandidateCount = 2,
+        VersionNumber = 1
+    };
+
     private static AzureOpenAiLlmProvider CreateProvider(HttpMessageHandler handler, AzureOpenAiProviderSettings settings)
     {
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://fake.openai.azure.com") };

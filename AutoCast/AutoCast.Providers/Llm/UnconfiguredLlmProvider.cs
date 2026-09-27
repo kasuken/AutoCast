@@ -36,6 +36,13 @@ public sealed class UnconfiguredLlmProvider : ILLMProvider
         CancellationToken cancellationToken) =>
         Task.FromResult(ProviderOutcome<ScriptReviewArtifact>.Failed(BuildFailure(options)));
 
+    /// <inheritdoc />
+    public Task<ProviderOutcome<PublicationMetadataArtifact>> GenerateMetadataAsync(
+        MetadataGenerationRequest request,
+        ProviderCallOptions options,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(ProviderOutcome<PublicationMetadataArtifact>.Failed(BuildFailure(options)));
+
     private static ProviderFailure BuildFailure(ProviderCallOptions options) => ProviderFailure.Create(
         ProviderFailureCategory.Configuration,
         ProviderName,

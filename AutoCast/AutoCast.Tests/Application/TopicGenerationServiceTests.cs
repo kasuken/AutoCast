@@ -138,5 +138,9 @@ public sealed class TopicGenerationServiceTests
         public Task<ProviderOutcome<ScriptReviewArtifact>> ReviewScriptAsync(
             ScriptReviewRequest request, ProviderCallOptions options, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<ProviderOutcome<PublicationMetadataArtifact>> GenerateMetadataAsync(
+            MetadataGenerationRequest request, ProviderCallOptions options, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

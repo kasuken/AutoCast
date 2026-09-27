@@ -41,6 +41,9 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
     /// <summary>The prompt version recorded on generated script reviews.</summary>
     public const string ReviewPromptVersion = "review-v1";
 
+    /// <summary>The prompt version recorded on generated publication metadata.</summary>
+    public const string MetadataPromptVersion = "metadata-v1";
+
     private readonly AzureOpenAiChatCompletionClient _client;
 
     /// <summary>
@@ -241,6 +244,84 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<ProviderOutcome<PublicationMetadataArtifact>> GenerateMetadataAsync(
+        MetadataGenerationRequest request,
+        ProviderCallOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+
+        return _client.ExecuteAsync(
+            ProviderName,
+            options,
+            async linkedToken =>
+            {
+                const string systemPrompt =
+                    "You are AutoCast's publication-metadata assistant. Given a ready narration " +
+                    "script, produce YouTube publication metadata. Respond with a single JSON object " +
+                    "with exactly these fields: titleCandidates (array of objects, each with title " +
+                    "[string, max 100 chars] and style [string describing the title's angle, e.g. " +
+                    "\"curiosity\", \"how-to\", \"number-list\"]; at least 2 candidates), " +
+                    "description (string, max 5000 chars), tags (array of strings), hashtags (array " +
+                    "of strings), playlistRecommendation (string or null), pinnedCommentDraft (string " +
+                    "or null), shortDescription (string, max 1000 chars), socialPromotionText (string " +
+                    "or null), thumbnailPrompt (string describing a suggested thumbnail composition). " +
+                    "Never include a chapters field. Do not include any other fields, markdown, or commentary.";
+                var userPrompt = JsonSerializer.Serialize(new
+                {
+                    topic = request.Topic.Topic,
+                    angle = request.Topic.Angle,
+                    hook = request.Script.Hook,
+                    intro = request.Script.Intro,
+                    sections = request.Script.Sections
+                        .OrderBy(section => section.Order)
+                        .Select(section => new { section.Order, section.Title, section.Narration }),
+                    conclusion = request.Script.Conclusion,
+                    callToAction = request.Script.CallToAction,
+                    tone = request.Tone,
+                    callToActionGuidance = request.CallToActionGuidance,
+                    titleCandidateCount = request.TitleCandidateCount
+                });
+
+                var content = await _client.CompleteAsync(systemPrompt, userPrompt, linkedToken).ConfigureAwait(false);
+                var dto = AzureOpenAiChatCompletionClient.ParseCompletion<MetadataCompletionDto>(content);
+                if (dto.TitleCandidates is null || dto.TitleCandidates.Count == 0)
+                {
+                    throw new ArtifactContractException(["The language model response omitted title candidates."]);
+                }
+
+                var titleCandidates = dto.TitleCandidates
+                    .Select(candidate => new TitleCandidateArtifact
+                    {
+                        Id = Guid.NewGuid(),
+                        Title = candidate.Title,
+                        Style = candidate.Style
+                    })
+                    .ToArray();
+
+                return new PublicationMetadataArtifact
+                {
+                    SchemaVersion = 1,
+                    VersionNumber = request.VersionNumber,
+                    TitleCandidates = titleCandidates,
+                    SelectedTitleCandidateId = titleCandidates[0].Id,
+                    Description = dto.Description,
+                    Tags = dto.Tags ?? [],
+                    Hashtags = dto.Hashtags ?? [],
+                    ThumbnailPrompt = dto.ThumbnailPrompt,
+                    PlaylistRecommendation = dto.PlaylistRecommendation,
+                    PinnedCommentDraft = dto.PinnedCommentDraft,
+                    ShortDescription = dto.ShortDescription,
+                    SocialPromotionText = dto.SocialPromotionText,
+                    Chapters = [],
+                    GeneratedAtUtc = DateTimeOffset.UtcNow
+                };
+            },
+            cancellationToken);
+    }
+
     private static ReviewFindingSeverity ParseSeverity(string? severity) => severity?.Trim().ToLowerInvariant() switch
     {
         "low" => ReviewFindingSeverity.Low,
@@ -274,4 +355,17 @@ public sealed class AzureOpenAiLlmProvider : ILLMProvider
         int? SectionOrder, string? Severity, string Description, string? RecommendedCorrection);
 
     private sealed record ReviewCompletionDto(IReadOnlyList<ReviewFindingCompletionDto>? Findings);
+
+    private sealed record TitleCandidateCompletionDto(string Title, string Style);
+
+    private sealed record MetadataCompletionDto(
+        IReadOnlyList<TitleCandidateCompletionDto>? TitleCandidates,
+        string Description,
+        IReadOnlyList<string>? Tags,
+        IReadOnlyList<string>? Hashtags,
+        string? PlaylistRecommendation,
+        string? PinnedCommentDraft,
+        string ShortDescription,
+        string? SocialPromotionText,
+        string ThumbnailPrompt);
 }
