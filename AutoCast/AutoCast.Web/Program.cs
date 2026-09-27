@@ -26,6 +26,7 @@ builder.Services.AddAutoCastAssetStorage(builder.Configuration);
 builder.Services.AddAutoCastHangfire();
 builder.Services.AddAutoCastWorkflowDispatch(builder.Configuration);
 builder.Services.AddAutoCastContentJobs();
+builder.Services.AddAutoCastMediaJobs();
 builder.Services.AddAutoCastHealthChecks();
 builder.Services.AddDefaultIdentity<ApplicationUser>(options =>
     {

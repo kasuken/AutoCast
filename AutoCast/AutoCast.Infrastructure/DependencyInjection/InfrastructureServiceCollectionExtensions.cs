@@ -9,6 +9,7 @@ using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
 using AutoCast.Providers.Common;
 using AutoCast.Providers.Llm;
+using AutoCast.Providers.Voice;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,6 +92,20 @@ public static class InfrastructureServiceCollectionExtensions
         // else in this method.
         services.AddHttpClient<IResearchProvider, AzureOpenAiResearchProvider>(ConfigureAzureOpenAiHttpClient);
 
+        services.AddOptions<AzureSpeechOptions>()
+            .Configure(options => configuration.GetSection(AzureSpeechOptions.SectionName).Bind(options))
+            .ValidateOnStart();
+
+        // AzureSpeechVoiceProvider (TASK-MEDIA-01, DISC-01) fails closed per call with a
+        // Configuration outcome when Region/ApiKey are missing, so no environment needs a
+        // different registration.
+        services.TryAddSingleton(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AzureSpeechOptions>>().Value;
+            return new AzureSpeechProviderSettings(options.Region, options.ApiKey);
+        });
+        services.AddHttpClient<IVoiceProvider, AzureSpeechVoiceProvider>(ConfigureAzureSpeechHttpClient);
+
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
@@ -121,6 +136,16 @@ public static class InfrastructureServiceCollectionExtensions
     {
         var settings = serviceProvider.GetRequiredService<AzureOpenAiProviderSettings>();
         if (!string.IsNullOrWhiteSpace(settings.Endpoint) && Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var baseUri))
+        {
+            httpClient.BaseAddress = baseUri;
+        }
+    }
+
+    private static void ConfigureAzureSpeechHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+    {
+        var settings = serviceProvider.GetRequiredService<AzureSpeechProviderSettings>();
+        if (!string.IsNullOrWhiteSpace(settings.Region) &&
+            Uri.TryCreate($"https://{settings.Region}.tts.speech.microsoft.com/", UriKind.Absolute, out var baseUri))
         {
             httpClient.BaseAddress = baseUri;
         }
