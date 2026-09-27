@@ -143,7 +143,8 @@ public sealed class GenerateAudioJob(
                 script.VersionNumber,
                 replacesAssetId: null,
                 sceneId: null,
-                now);
+                now,
+                durationSeconds: (int)Math.Round(narration.Duration.TotalSeconds, MidpointRounding.AwayFromZero));
         }
         catch (DomainRuleViolationException ex)
         {

@@ -204,7 +204,8 @@ public sealed class Production
         int versionNumber,
         Guid? replacesAssetId,
         Guid? sceneId,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        int? durationSeconds = null)
     {
         var timestamp = EnsureTouchable(createdAtUtc);
         if (replacesAssetId is { } replacesId && AssetEntries.All(asset => asset.Id != replacesId))
@@ -240,7 +241,8 @@ public sealed class Production
             versionNumber,
             replacesAssetId,
             sceneId,
-            timestamp);
+            timestamp,
+            durationSeconds);
         if (AssetEntries.Any(existing =>
                 existing.Kind == kind &&
                 existing.VersionNumber == versionNumber &&

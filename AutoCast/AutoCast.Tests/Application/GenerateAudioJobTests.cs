@@ -32,6 +32,7 @@ public sealed class GenerateAudioJobTests : IDisposable
         Assert.Equal(ProductionAssetKind.Narration, asset.Kind);
         Assert.Equal(script.VersionNumber, asset.VersionNumber);
         Assert.Equal(outcome.Value!.OutputAssetId, asset.Id);
+        Assert.True(asset.DurationSeconds is > 0);
     }
 
     [Fact]
