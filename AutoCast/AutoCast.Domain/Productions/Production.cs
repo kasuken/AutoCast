@@ -362,6 +362,18 @@ public sealed class Production
         Touch(timestamp);
     }
 
+    /// <summary>Records a final-video validation outcome and its typed findings on the render (TASK-MEDIA-09, DISC-02).</summary>
+    public void RecordVideoValidation(
+        Guid videoRenderId,
+        bool isValid,
+        IEnumerable<VideoValidationFindingDraft> findings,
+        DateTimeOffset validatedAtUtc)
+    {
+        var timestamp = EnsureTouchable(validatedAtUtc);
+        GetVideoRender(videoRenderId).RecordValidation(isValid, findings, timestamp);
+        Touch(timestamp);
+    }
+
     public void CancelVideoRender(Guid videoRenderId, DateTimeOffset cancelledAtUtc)
     {
         var timestamp = EnsureTouchable(cancelledAtUtc);

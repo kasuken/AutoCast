@@ -34,9 +34,19 @@ public sealed class VideoRender
     public DateTimeOffset? CancelledAtUtc { get; private set; }
     public Guid? OutputAssetId { get; private set; }
 
+    /// <summary>Whether the most recent final-video validation (TASK-MEDIA-09) passed; <see langword="null"/> before any validation has run.</summary>
+    public bool? LastValidationPassed { get; private set; }
+
+    /// <summary>The UTC time of the most recent final-video validation; <see langword="null"/> before any validation has run.</summary>
+    public DateTimeOffset? LastValidatedAtUtc { get; private set; }
+
     private List<SceneBrief> SceneEntries { get; set; } = [];
+    private List<VideoValidationFinding> ValidationFindingEntries { get; set; } = [];
 
     public IReadOnlyCollection<SceneBrief> Scenes => SceneEntries.AsReadOnly();
+
+    /// <summary>The findings from the most recent final-video validation (TASK-MEDIA-09); replaced, not accumulated, on each validation.</summary>
+    public IReadOnlyCollection<VideoValidationFinding> ValidationFindings => ValidationFindingEntries.AsReadOnly();
 
     internal SceneBrief AddScene(
         Script script,
@@ -184,6 +194,42 @@ public sealed class VideoRender
         Status = VideoRenderStatus.Failed;
         FailureReason = failureReason;
         FailedAtUtc = failedAt;
+    }
+
+    /// <summary>
+    /// Records the outcome of a final-video validation pass (TASK-MEDIA-09), replacing any prior
+    /// findings with this attempt's - a failed validation never advances the owning production and
+    /// never discards the render's clips; it only leaves a diagnosable record here.
+    /// </summary>
+    internal void RecordValidation(bool isValid, IEnumerable<VideoValidationFindingDraft> findings, DateTimeOffset validatedAtUtc)
+    {
+        if (Status != VideoRenderStatus.Completed)
+        {
+            throw new DomainRuleViolationException("Only a completed render can be validated.");
+        }
+
+        ArgumentNullException.ThrowIfNull(findings);
+        var validatedAt = EnsureNotBeforeSubmission(validatedAtUtc);
+        if (CompletedAtUtc is { } completedAt && validatedAt < completedAt)
+        {
+            throw new ArgumentException("The validation timestamp cannot precede the render's completion.", nameof(validatedAtUtc));
+        }
+
+        var drafts = findings.ToArray();
+        if (drafts.Any(draft =>
+                draft.SceneId is { } sceneId && SceneEntries.All(scene => scene.Id != sceneId)))
+        {
+            throw new DomainRuleViolationException("A validation finding must reference a scene owned by this render.");
+        }
+
+        ValidationFindingEntries.Clear();
+        foreach (var draft in drafts)
+        {
+            ValidationFindingEntries.Add(new VideoValidationFinding(Id, draft.Kind, draft.Message, draft.SceneId, validatedAt));
+        }
+
+        LastValidationPassed = isValid;
+        LastValidatedAtUtc = validatedAt;
     }
 
     internal void Cancel(DateTimeOffset cancelledAtUtc)

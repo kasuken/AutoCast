@@ -26,6 +26,7 @@ public static class MediaServiceCollectionExtensions
         services.AddScoped<IWorkflowStepHandler, SubmitSceneRendersJob>();
         services.AddScoped<IWorkflowStepHandler, PollVideoStatusJob>();
         services.AddScoped<IWorkflowStepHandler, AssembleVideoJob>();
+        services.AddScoped<IWorkflowStepHandler, ValidateVideoJob>();
 
         return services;
     }

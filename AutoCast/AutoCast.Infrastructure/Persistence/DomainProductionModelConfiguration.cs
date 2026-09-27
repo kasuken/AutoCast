@@ -21,6 +21,7 @@ internal static class DomainProductionModelConfiguration
         ConfigureProductionAsset(modelBuilder);
         ConfigureVideoRender(modelBuilder);
         ConfigureSceneBrief(modelBuilder);
+        ConfigureVideoValidationFinding(modelBuilder);
         ConfigureThumbnail(modelBuilder);
         ConfigureThumbnailCandidate(modelBuilder);
         ConfigurePublicationMetadata(modelBuilder);
@@ -323,6 +324,26 @@ internal static class DomainProductionModelConfiguration
             .OnDelete(DeleteBehavior.Cascade);
         render.Navigation("SceneEntries").UsePropertyAccessMode(PropertyAccessMode.Property);
         render.Ignore(entity => entity.Scenes);
+        render.HasMany<VideoValidationFinding>("ValidationFindingEntries")
+            .WithOne()
+            .HasForeignKey(entity => entity.VideoRenderId)
+            .OnDelete(DeleteBehavior.Cascade);
+        render.Navigation("ValidationFindingEntries").UsePropertyAccessMode(PropertyAccessMode.Property);
+        render.Ignore(entity => entity.ValidationFindings);
+    }
+
+    private static void ConfigureVideoValidationFinding(ModelBuilder modelBuilder)
+    {
+        var finding = modelBuilder.Entity<VideoValidationFinding>();
+        finding.ToTable("VideoValidationFindings");
+        finding.HasKey(entity => entity.Id);
+        finding.Property(entity => entity.Kind).IsRequired();
+        finding.Property(entity => entity.Message).HasMaxLength(2048).IsRequired();
+        finding.HasIndex(entity => entity.VideoRenderId);
+        finding.HasOne<SceneBrief>()
+            .WithMany()
+            .HasForeignKey(entity => entity.SceneId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 
     private static void ConfigureSceneBrief(ModelBuilder modelBuilder)

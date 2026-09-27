@@ -31,6 +31,9 @@ public sealed record ProcessRunResult
 
     /// <summary>The captured standard error stream, for diagnostics (DISC-05: never contains secrets, since no ffmpeg argument ever carries one).</summary>
     public required string StandardError { get; init; }
+
+    /// <summary>The captured standard output stream (e.g. <c>ffprobe</c>'s JSON report); empty for a caller that has no use for it.</summary>
+    public string StandardOutput { get; init; } = string.Empty;
 }
 
 /// <summary>

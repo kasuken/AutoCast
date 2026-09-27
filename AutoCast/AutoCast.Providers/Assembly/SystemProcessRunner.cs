@@ -33,11 +33,19 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
 
         var stderr = new StringBuilder();
+        var stdout = new StringBuilder();
         process.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)
             {
                 stderr.AppendLine(args.Data);
+            }
+        };
+        process.OutputDataReceived += (_, args) =>
+        {
+            if (args.Data is not null)
+            {
+                stdout.AppendLine(args.Data);
             }
         };
 
@@ -51,7 +59,13 @@ public sealed class SystemProcessRunner : IProcessRunner
         try
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
-            return new ProcessRunResult { ExitCode = process.ExitCode, TimedOut = false, StandardError = stderr.ToString() };
+            return new ProcessRunResult
+            {
+                ExitCode = process.ExitCode,
+                TimedOut = false,
+                StandardError = stderr.ToString(),
+                StandardOutput = stdout.ToString()
+            };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

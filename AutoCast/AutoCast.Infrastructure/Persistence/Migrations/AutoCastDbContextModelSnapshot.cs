@@ -1399,6 +1399,12 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<DateTimeOffset?>("LastValidatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool?>("LastValidationPassed")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("OutputAssetId")
                         .HasColumnType("uuid");
 
@@ -1435,6 +1441,37 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .HasFilter("\"RemoteJobId\" IS NOT NULL");
 
                     b.ToTable("VideoRenders", (string)null);
+                });
+
+            modelBuilder.Entity("AutoCast.Domain.Productions.VideoValidationFinding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid?>("SceneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VideoRenderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SceneId");
+
+                    b.HasIndex("VideoRenderId");
+
+                    b.ToTable("VideoValidationFindings", (string)null);
                 });
 
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>
@@ -2170,6 +2207,20 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("AutoCast.Domain.Productions.VideoValidationFinding", b =>
+                {
+                    b.HasOne("AutoCast.Domain.Productions.SceneBrief", null)
+                        .WithMany()
+                        .HasForeignKey("SceneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AutoCast.Domain.Productions.VideoRender", null)
+                        .WithMany("ValidationFindingEntries")
+                        .HasForeignKey("VideoRenderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>
                 {
                     b.HasOne("AutoCast.Domain.Productions.Production", null)
@@ -2342,6 +2393,8 @@ namespace AutoCast.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("AutoCast.Domain.Productions.VideoRender", b =>
                 {
                     b.Navigation("SceneEntries");
+
+                    b.Navigation("ValidationFindingEntries");
                 });
 
             modelBuilder.Entity("AutoCast.Domain.Productions.WorkflowExecution", b =>

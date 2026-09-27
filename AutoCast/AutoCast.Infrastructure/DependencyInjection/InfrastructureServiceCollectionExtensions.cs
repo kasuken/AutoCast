@@ -137,6 +137,16 @@ public static class InfrastructureServiceCollectionExtensions
         services.TryAddSingleton<IProcessRunner, SystemProcessRunner>();
         services.TryAddSingleton<IVideoAssemblyProvider, FfmpegVideoAssemblyProvider>();
 
+        // FfprobeVideoValidationProvider (TASK-MEDIA-09) reuses the same ffmpeg-toolchain temp root
+        // and IProcessRunner seam as assembly, with its own ffprobe executable path/timeout.
+        services.TryAddSingleton(serviceProvider =>
+        {
+            var ffmpegOptions = serviceProvider.GetRequiredService<IOptions<FfmpegOptions>>().Value;
+            return new FfprobeProviderSettings(
+                "ffprobe", ffmpegOptions.TempRootPath, TimeSpan.FromSeconds(ffmpegOptions.ProcessTimeoutSeconds));
+        });
+        services.TryAddSingleton<IVideoValidationProvider, FfprobeVideoValidationProvider>();
+
         services.AddScoped<IProviderConfigurationService, ProviderConfigurationService>();
         services.AddScoped<IProviderReadinessService, ProviderReadinessService>();
 
