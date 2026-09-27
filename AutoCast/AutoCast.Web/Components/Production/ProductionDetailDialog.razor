@@ -27,6 +27,13 @@
                            OnClick="@(() => Navigation.NavigateTo($"/productions/{Production.Id}/content"))">
                     Research &amp; Script
                 </MudButton>
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Outlined"
+                           Color="Color.Info"
+                           StartIcon="@Icons.Material.Filled.FolderZip"
+                           OnClick="@(() => Navigation.NavigateTo($"/assets?productionId={Production.Id}"))">
+                    Assets
+                </MudButton>
                 <div class="font-mono text-muted" style="font-size: 0.75rem;">
                     ID: @Production.Id.ToString()[..8]
                 </div>

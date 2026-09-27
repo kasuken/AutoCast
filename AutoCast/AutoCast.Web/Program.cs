@@ -2,6 +2,7 @@ using AutoCast.Infrastructure.DependencyInjection;
 using AutoCast.Infrastructure.Identity;
 using AutoCast.Infrastructure.Persistence;
 using AutoCast.Web.Components;
+using AutoCast.Web.Endpoints;
 using AutoCast.Web.Hangfire;
 using AutoCast.Web.HealthChecks;
 using AutoCast.Web.Services;
@@ -94,6 +95,7 @@ app.MapHangfireDashboard("/hangfire", new DashboardOptions
 });
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages();
+app.MapAssetDownloadEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .RequireAuthorization();

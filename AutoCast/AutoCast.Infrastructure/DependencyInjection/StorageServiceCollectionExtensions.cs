@@ -46,6 +46,7 @@ public static class StorageServiceCollectionExtensions
             };
         });
         services.AddSingleton<IArtifactStorage, ArtifactStorageService>();
+        services.AddScoped<IProductionAssetBrowserService, ProductionAssetBrowserService>();
 
         return services;
     }
