@@ -28,6 +28,7 @@ public static class MetadataServiceCollectionExtensions
         services.AddScoped<IWorkflowStepHandler, GenerateCaptionsJob>();
         services.AddScoped<IThumbnailSelectionService, ThumbnailSelectionService>();
         services.AddScoped<ITitleHistoryService, TitleHistoryService>();
+        services.AddScoped<IMetadataReviewService, MetadataReviewService>();
 
         return services;
     }
