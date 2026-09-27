@@ -96,7 +96,7 @@ internal sealed class AzureOpenAiChatCompletionClient
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var completion = await response.Content
@@ -127,7 +127,7 @@ internal sealed class AzureOpenAiChatCompletionClient
     }
 
     private static async Task<AzureOpenAiHttpException> BuildHttpExceptionAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
+        HttpResponseMessage response, string? apiKey, CancellationToken cancellationToken)
     {
         var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
         var statusCode = (int)response.StatusCode;
@@ -156,12 +156,16 @@ internal sealed class AzureOpenAiChatCompletionClient
                 null);
         }
 
-        // A secret-free, size-bounded excerpt only: never the full response body, which could echo
-        // request content back (NFR-SEC-01).
+        // A size-bounded excerpt only: never the full response body, which could echo request
+        // content back (NFR-SEC-01). The configured API key is redacted from the excerpt on top of
+        // the generic SecretRedactor patterns ProviderFailure.Create itself applies, since a
+        // malformed/rejected request is exactly the case where an upstream error message might quote
+        // the credential it rejected.
         var excerpt = body.Length > 256 ? body[..256] : body;
+        var redactedExcerpt = SecretRedactor.RedactKnownSecrets(excerpt, apiKey);
         return new AzureOpenAiHttpException(
             ProviderFailureCategory.Validation,
-            $"Azure OpenAI rejected the call with HTTP {statusCode}: {excerpt}",
+            $"Azure OpenAI rejected the call with HTTP {statusCode}: {redactedExcerpt}",
             null);
     }
 

@@ -99,7 +99,7 @@ public sealed class AzureSpeechVoiceProvider : IVoiceProvider
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var audioContent = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
@@ -140,7 +140,7 @@ public sealed class AzureSpeechVoiceProvider : IVoiceProvider
             .Replace("'", "&apos;", StringComparison.Ordinal);
 
     private static async Task<AzureSpeechHttpException> BuildHttpExceptionAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
+        HttpResponseMessage response, string? apiKey, CancellationToken cancellationToken)
     {
         var statusCode = (int)response.StatusCode;
 
@@ -168,13 +168,16 @@ public sealed class AzureSpeechVoiceProvider : IVoiceProvider
                 null);
         }
 
-        // A secret-free, size-bounded excerpt only: never the full response body, and never any
-        // request header (which would carry the subscription key).
+        // A size-bounded excerpt only: never the full response body, and never any request header
+        // (which would carry the subscription key). The configured subscription key is also redacted
+        // from the excerpt itself, on top of the generic SecretRedactor patterns
+        // ProviderFailure.Create applies, in case an upstream error message quotes it (TASK-OBS-06).
         var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
         var excerpt = body.Length > 256 ? body[..256] : body;
+        var redactedExcerpt = SecretRedactor.RedactKnownSecrets(excerpt, apiKey);
         return new AzureSpeechHttpException(
             ProviderFailureCategory.Validation,
-            $"Azure AI Speech rejected the call with HTTP {statusCode}: {excerpt}",
+            $"Azure AI Speech rejected the call with HTTP {statusCode}: {redactedExcerpt}",
             null);
     }
 

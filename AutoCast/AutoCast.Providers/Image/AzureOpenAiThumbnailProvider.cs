@@ -146,7 +146,7 @@ public sealed class AzureOpenAiThumbnailProvider : IThumbnailProvider
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var body = await response.Content
@@ -184,7 +184,7 @@ public sealed class AzureOpenAiThumbnailProvider : IThumbnailProvider
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private static async Task<AzureOpenAiImageHttpException> BuildHttpExceptionAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
+        HttpResponseMessage response, string? apiKey, CancellationToken cancellationToken)
     {
         var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
         var statusCode = (int)response.StatusCode;
@@ -213,11 +213,14 @@ public sealed class AzureOpenAiThumbnailProvider : IThumbnailProvider
                 null);
         }
 
-        // A secret-free, size-bounded excerpt only: never the full response body (NFR-SEC-01).
+        // A size-bounded excerpt only: never the full response body (NFR-SEC-01). The configured API
+        // key is also redacted from the excerpt itself, on top of the generic SecretRedactor
+        // patterns ProviderFailure.Create applies (TASK-OBS-06).
         var excerpt = body.Length > 256 ? body[..256] : body;
+        var redactedExcerpt = SecretRedactor.RedactKnownSecrets(excerpt, apiKey);
         return new AzureOpenAiImageHttpException(
             ProviderFailureCategory.Validation,
-            $"Azure OpenAI rejected the image call with HTTP {statusCode}: {excerpt}",
+            $"Azure OpenAI rejected the image call with HTTP {statusCode}: {redactedExcerpt}",
             null);
     }
 

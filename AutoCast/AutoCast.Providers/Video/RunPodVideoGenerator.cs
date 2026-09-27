@@ -122,7 +122,7 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var dto = await ReadJsonAsync<RunPodSubmitResponseDto>(response, cancellationToken).ConfigureAwait(false);
@@ -142,7 +142,7 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var dto = await ReadJsonAsync<RunPodStatusResponseDto>(response, cancellationToken).ConfigureAwait(false);
@@ -180,7 +180,12 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
                 return new VideoGenerationStatusResult
                 {
                     Status = VideoGenerationStatus.Failed,
-                    FailureReason = string.IsNullOrWhiteSpace(dto.Error) ? "RunPod reported a failed render." : dto.Error
+                    // dto.Error is provider-echoed content this adapter does not fully control, so it
+                    // is redacted (known API key plus generic patterns) before it reaches
+                    // VideoRender.FailureReason and, from there, logs (TASK-OBS-06).
+                    FailureReason = string.IsNullOrWhiteSpace(dto.Error)
+                        ? "RunPod reported a failed render."
+                        : SecretRedactor.RedactKnownSecrets(dto.Error, _settings.ApiKey)
                 };
             case "CANCELLED":
                 return new VideoGenerationStatusResult
@@ -200,7 +205,7 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw await BuildHttpExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+            throw await BuildHttpExceptionAsync(response, _settings.ApiKey, cancellationToken).ConfigureAwait(false);
         }
 
         var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
@@ -232,7 +237,7 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
     }
 
     private static async Task<RunPodHttpException> BuildHttpExceptionAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
+        HttpResponseMessage response, string? apiKey, CancellationToken cancellationToken)
     {
         var statusCode = (int)response.StatusCode;
 
@@ -260,11 +265,14 @@ public sealed class RunPodVideoGenerator : IVideoGenerator
                 null);
         }
 
+        // A size-bounded excerpt only; the configured API key is redacted from it on top of the
+        // generic SecretRedactor patterns ProviderFailure.Create itself applies (TASK-OBS-06).
         var body = await SafeReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
         var excerpt = body.Length > 256 ? body[..256] : body;
+        var redactedExcerpt = SecretRedactor.RedactKnownSecrets(excerpt, apiKey);
         return new RunPodHttpException(
             ProviderFailureCategory.Validation,
-            $"RunPod rejected the call with HTTP {statusCode}: {excerpt}",
+            $"RunPod rejected the call with HTTP {statusCode}: {redactedExcerpt}",
             null);
     }
 
