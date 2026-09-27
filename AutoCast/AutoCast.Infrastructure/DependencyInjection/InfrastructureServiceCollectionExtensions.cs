@@ -9,6 +9,7 @@ using AutoCast.Infrastructure.Persistence;
 using AutoCast.Infrastructure.Providers;
 using AutoCast.Providers.Assembly;
 using AutoCast.Providers.Common;
+using AutoCast.Providers.Image;
 using AutoCast.Providers.Llm;
 using AutoCast.Providers.Video;
 using AutoCast.Providers.Voice;
@@ -84,7 +85,8 @@ public static class InfrastructureServiceCollectionExtensions
                 options.Endpoint,
                 options.ApiKey,
                 options.ChatDeployment,
-                string.IsNullOrWhiteSpace(options.ApiVersion) ? AzureOpenAiProviderSettings.DefaultApiVersion : options.ApiVersion);
+                string.IsNullOrWhiteSpace(options.ApiVersion) ? AzureOpenAiProviderSettings.DefaultApiVersion : options.ApiVersion,
+                options.ImageDeployment);
         });
         services.AddHttpClient<ILLMProvider, AzureOpenAiLlmProvider>(ConfigureAzureOpenAiHttpClient);
 
@@ -93,6 +95,11 @@ public static class InfrastructureServiceCollectionExtensions
         // own named HttpClient, matching the one-typed-client-per-adapter convention used everywhere
         // else in this method.
         services.AddHttpClient<IResearchProvider, AzureOpenAiResearchProvider>(ConfigureAzureOpenAiHttpClient);
+
+        // AzureOpenAiThumbnailProvider (TASK-META-01, DISC-01) shares the same Azure OpenAI resource
+        // settings but calls the DALL-E 3 image-generation deployment rather than chat completions;
+        // it fails closed with a Configuration outcome when Endpoint/ApiKey/ImageDeployment are missing.
+        services.AddHttpClient<IThumbnailProvider, AzureOpenAiThumbnailProvider>(ConfigureAzureOpenAiHttpClient);
 
         services.AddOptions<AzureSpeechOptions>()
             .Configure(options => configuration.GetSection(AzureSpeechOptions.SectionName).Bind(options))

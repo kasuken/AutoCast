@@ -20,11 +20,16 @@ namespace AutoCast.Providers.Llm;
 /// configured.
 /// </param>
 /// <param name="ApiVersion">The Azure OpenAI REST API version to call.</param>
+/// <param name="ImageDeployment">
+/// The name of the DALL-E 3 image-generation deployment to call (TASK-META-01, DISC-01), or
+/// <see langword="null"/>/empty when not configured.
+/// </param>
 public sealed record AzureOpenAiProviderSettings(
     string? Endpoint,
     string? ApiKey,
     string? ChatDeployment,
-    string ApiVersion = AzureOpenAiProviderSettings.DefaultApiVersion)
+    string ApiVersion = AzureOpenAiProviderSettings.DefaultApiVersion,
+    string? ImageDeployment = null)
 {
     /// <summary>The Azure OpenAI chat-completions API version used when none is configured.</summary>
     public const string DefaultApiVersion = "2024-10-21";
@@ -38,4 +43,15 @@ public sealed record AzureOpenAiProviderSettings(
         !string.IsNullOrWhiteSpace(Endpoint) &&
         !string.IsNullOrWhiteSpace(ApiKey) &&
         !string.IsNullOrWhiteSpace(ChatDeployment);
+
+    /// <summary>
+    /// Whether every setting required to call the DALL-E 3 image-generation endpoint is present
+    /// (TASK-META-01). A missing setting means <c>AzureOpenAiThumbnailProvider</c> must fail closed
+    /// with a <see cref="Common.ProviderFailureCategory.Configuration"/> outcome rather than attempt
+    /// the call.
+    /// </summary>
+    public bool IsImageConfigured =>
+        !string.IsNullOrWhiteSpace(Endpoint) &&
+        !string.IsNullOrWhiteSpace(ApiKey) &&
+        !string.IsNullOrWhiteSpace(ImageDeployment);
 }
