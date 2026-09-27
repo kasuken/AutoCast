@@ -467,17 +467,32 @@ public class ProductionService : IProductionService
 
             await EnsureOwnerAsync(production.ChannelId, actorUserId, cancellationToken).ConfigureAwait(false);
 
+            var previousVersionNumber = production.Scripts
+                .Select(existing => existing.VersionNumber)
+                .DefaultIfEmpty(0)
+                .Max();
+
             var sections = edit.Sections
                 .OrderBy(section => section.Order)
                 .Select(section => new Domain.Productions.ScriptSectionDraft(
                     section.Order, section.Title, section.Narration, section.VisualDirection));
-            var script = production.AddScript(edit.Hook, edit.Intro, sections, edit.Conclusion, edit.CallToAction, DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var script = production.AddScript(edit.Hook, edit.Intro, sections, edit.Conclusion, edit.CallToAction, now);
 
-            // TODO(TASK-APPROVAL-03): once approval invalidation on artifact replacement lands,
-            // call it here with (ApprovalGate.Script, previousVersionNumber, actorUserId, "script
-            // manually edited", now) so a pending/approved Script-gate approval for the version
-            // this edit replaces is invalidated rather than silently left stale. Not implemented
-            // yet - see IChannelReadinessService's identical TASK-YT-02 deferral for the pattern.
+            // TASK-APPROVAL-03: this edit supersedes the previous script version. A pending or
+            // already-granted Script-gate approval for that prior version must not be able to
+            // unblock this new one - a safe no-op when no such approval exists (for example, a
+            // channel with the Script gate off, or an edit to the very first script version).
+            if (previousVersionNumber > 0)
+            {
+                production.InvalidateApprovals(
+                    Domain.Enums.ApprovalGate.Script,
+                    previousVersionNumber,
+                    actorUserId,
+                    "Superseded by a manually edited script revision.",
+                    now);
+            }
+
             await _workflowExecutionRepository.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return new ScriptRevisionResult(true, $"Created script version {script.VersionNumber}.", script.VersionNumber);
         }

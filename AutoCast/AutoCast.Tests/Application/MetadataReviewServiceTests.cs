@@ -126,6 +126,33 @@ public sealed class MetadataReviewServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateMetadataAsync_InvalidatesAPriorApprovalOnTheSupersededVersion()
+    {
+        // TASK-APPROVAL-03: editing metadata creates a new version, so an approval already granted
+        // (or still pending) for the version it replaces must not be able to unblock this new one -
+        // while remaining queryable/auditable rather than disappearing.
+        var (channelRepository, workflowRepository, production, _) = CreateFixture();
+        var metadata = production.AddPublicationMetadata(
+            "Old description", ["old"], ["#old"], "prompt", null, null, "old short", null, DomainTestData.At(10));
+        var titleA = production.AddTitleCandidate(metadata.Id, "Title A", "curiosity", DomainTestData.At(11));
+        production.SelectTitleCandidate(metadata.Id, titleA.Id, DomainTestData.At(12));
+        production.MarkMetadataReady(metadata.Id, DomainTestData.At(13));
+
+        var approval = production.RequestApproval(ApprovalGate.Metadata, metadata.VersionNumber, "owner", DomainTestData.At(14));
+        production.DecideApproval(approval.Id, ApprovalDecision.Approved, "owner", null, DomainTestData.At(15));
+
+        var service = CreateService(channelRepository, workflowRepository);
+        var updated = await service.UpdateMetadataAsync(
+            production.Id, metadata.Id, "New description", ["new"], ["#new"], "new short", null,
+            "test-user", CancellationToken.None);
+
+        var reloadedApproval = production.Approvals.Single(a => a.Id == approval.Id);
+        Assert.Equal(ApprovalDecision.Invalidated, reloadedApproval.Decision);
+        Assert.NotEqual(metadata.VersionNumber, updated.VersionNumber);
+        Assert.DoesNotContain(production.Approvals, a => a.ArtifactVersion == updated.VersionNumber);
+    }
+
+    [Fact]
     public async Task UpdateMetadataAsync_WhenTargetingAnOlderVersion_ThrowsInvalidOperation()
     {
         var (channelRepository, workflowRepository, production, _) = CreateFixture();

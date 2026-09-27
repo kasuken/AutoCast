@@ -137,11 +137,15 @@ public sealed class MetadataReviewService(
 
         production.MarkMetadataReady(updated.Id, now);
 
-        // TODO(TASK-APPROVAL-03): once approval invalidation on artifact replacement lands, editing
-        // metadata here should invalidate any prior Metadata-gate approval for this production rather
-        // than leaving a stale approval pointing at a superseded version - not implemented yet, per
-        // this epic's scope (see ChannelReadinessService's identical TASK-YT-02 deferral for the
-        // established pattern this follows).
+        // TASK-APPROVAL-03: this edit supersedes `current`. A pending or already-granted
+        // Metadata-gate approval for that prior version must not be able to unblock this new one -
+        // a safe no-op when no such approval exists.
+        production.InvalidateApprovals(
+            ApprovalGate.Metadata,
+            current.VersionNumber,
+            actorUserId,
+            "Superseded by a manually edited metadata revision.",
+            now);
 
         var canonicalArtifact = updated.ToArtifact();
         var canonicalPath = ProductionAssetPathBuilder.Build(

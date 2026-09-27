@@ -159,6 +159,128 @@ public sealed class ProductionServiceContentIntegrationTests(PostgreSqlFixture f
         Assert.Contains(versions, version => version.VersionNumber == 2 && version.Hook == "Edited hook");
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task CreateScriptRevisionAsync_invalidates_a_prior_approval_on_the_superseded_version()
+    {
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+        var (productionId, ownerUserId) = await SeedProductionAsync(factory);
+
+        Guid approvalId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var repository = seedScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+            var production = await repository.FindByProductionIdAsync(productionId, CancellationToken.None);
+            production!.AddScript(
+                "Original hook", "Intro",
+                [new ScriptSectionDraft(1, "Section", "Narration.", "Visuals")],
+                "Conclusion", "CTA", DomainTestData.At(3));
+
+            // Simulate an operator having already approved the Script gate for version 1.
+            var approval = production.RequestApproval(ApprovalGate.Script, artifactVersion: 1, ownerUserId, DomainTestData.At(4));
+            production.DecideApproval(approval.Id, ApprovalDecision.Approved, ownerUserId, null, DomainTestData.At(5));
+            approvalId = approval.Id;
+            await repository.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IProductionService>();
+        var edit = new ScriptEditModel
+        {
+            Hook = "Edited hook",
+            Intro = "Edited intro",
+            Sections = [new ScriptSectionEditModel { Order = 1, Title = "Section", Narration = "Edited narration.", VisualDirection = "Visuals" }],
+            Conclusion = "Edited conclusion",
+            CallToAction = "Edited CTA"
+        };
+        var result = await service.CreateScriptRevisionAsync(productionId, ownerUserId, edit, CancellationToken.None);
+        Assert.True(result.Success);
+
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyRepository = verifyScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var reloaded = await verifyRepository.FindByProductionIdAsync(productionId, CancellationToken.None);
+        Assert.NotNull(reloaded);
+        var reloadedApproval = reloaded.Approvals.Single(a => a.Id == approvalId);
+        Assert.Equal(ApprovalDecision.Invalidated, reloadedApproval.Decision);
+        Assert.DoesNotContain(reloaded.Approvals, a => a.ArtifactVersion == 2);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task CreateScriptRevisionAsync_racing_a_queued_approval_resume_never_lets_both_succeed()
+    {
+        // TASK-APPROVAL-03's concurrency edge: an operator edits the script (invalidating the
+        // version-1 approval that is the reason a workflow step is paused waiting for it) at the
+        // same instant a reviewer approves that same pending approval, expecting it to resume that
+        // step. Both requests load the production from the same starting state; only one write can
+        // commit. Whichever loses relies on Production.EnsureApprovalIsCurrent (already exercised by
+        // DecideApproval's resume path) and/or the repository's optimistic concurrency check to fail
+        // safely rather than silently letting a stale resume and the invalidation both "succeed".
+        await using var database = await fixture.CreateIsolatedDatabaseAsync();
+        using var factory = new AutoCastWebApplicationFactory(database.ConnectionString);
+        var (productionId, ownerUserId) = await SeedProductionAsync(factory);
+
+        Guid executionId;
+        Guid stepId;
+        Guid approvalId;
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var repository = seedScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+            var production = await repository.FindByProductionIdAsync(productionId, CancellationToken.None);
+            production!.AddScript(
+                "Original hook", "Intro",
+                [new ScriptSectionDraft(1, "Section", "Narration.", "Visuals")],
+                "Conclusion", "CTA", DomainTestData.At(3));
+            var execution = production.StartWorkflow(DomainTestData.At(4));
+            var step = production.StartWorkflowStep(execution.Id, "review-script", DomainTestData.At(5), null);
+            var approval = production.RequestApproval(ApprovalGate.Script, artifactVersion: 1, ownerUserId, DomainTestData.At(6));
+            production.WaitWorkflowStepForApproval(execution.Id, step.Id, approval.Id, DomainTestData.At(7));
+            await repository.SaveChangesAsync(CancellationToken.None);
+
+            executionId = execution.Id;
+            stepId = step.Id;
+            approvalId = approval.Id;
+        }
+
+        // Both scopes load the aggregate before either mutates/commits it, guaranteeing a true
+        // concurrent race (matching ApprovalGateServiceTests's cancellation-race pattern).
+        await using var editScope = factory.Services.CreateAsyncScope();
+        await using var decisionScope = factory.Services.CreateAsyncScope();
+        var editRepository = editScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var decisionRepository = decisionScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        await editRepository.FindByProductionIdAsync(productionId, CancellationToken.None);
+        await decisionRepository.FindByWorkflowExecutionIdAsync(executionId, CancellationToken.None);
+
+        var editService = editScope.ServiceProvider.GetRequiredService<IProductionService>();
+        var editResult = await editService.CreateScriptRevisionAsync(
+            productionId, ownerUserId, new ScriptEditModel
+            {
+                Hook = "Edited hook",
+                Intro = "Edited intro",
+                Sections = [new ScriptSectionEditModel { Order = 1, Title = "Section", Narration = "Edited narration.", VisualDirection = "Visuals" }],
+                Conclusion = "Edited conclusion",
+                CallToAction = "Edited CTA"
+            },
+            CancellationToken.None);
+
+        var decisionService = decisionScope.ServiceProvider.GetRequiredService<IProductionService>();
+        var decisionResult = await decisionService.DecideWorkflowApprovalAsync(
+            executionId, stepId, approved: true, ownerUserId, reason: null, CancellationToken.None);
+
+        // The edit committed first (it opened its scope's DbContext work first, above); the
+        // decision's stale-loaded aggregate must not also be allowed to commit a resume.
+        Assert.True(editResult.Success);
+        Assert.False(decisionResult.Success);
+
+        await using var finalScope = factory.Services.CreateAsyncScope();
+        var finalRepository = finalScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var final = await finalRepository.FindByProductionIdAsync(productionId, CancellationToken.None);
+        Assert.NotNull(final);
+        var invalidatedApproval = final.Approvals.Single(a => a.Id == approvalId);
+        Assert.Equal(ApprovalDecision.Invalidated, invalidatedApproval.Decision);
+    }
+
     private static async Task<(Guid ProductionId, string OwnerUserId)> SeedProductionAsync(AutoCastWebApplicationFactory factory)
     {
         Guid productionId;
