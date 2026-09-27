@@ -97,6 +97,61 @@ public class ApprovalRequest
 }
 
 /// <summary>
+/// One production-scoped, human-readable finding shown as context on a pending approval - a
+/// script review finding for the Script gate, a video validation finding for the Video gate, and
+/// so on (TASK-APPROVAL-04).
+/// </summary>
+/// <param name="Severity">A short, display-ready severity/kind label (e.g. "High", "Duration").</param>
+/// <param name="Description">The finding's human-readable description.</param>
+public sealed record ApprovalContextFinding(string Severity, string Description);
+
+/// <summary>
+/// A single production currently paused waiting for a human decision, read from the real,
+/// persisted <c>Production</c> aggregate (TASK-APPROVAL-04) - not sample/prototype data. Backs the
+/// Approval Queue page (<c>Approvals.razor</c>) and is scoped to the requesting user's own channel
+/// by <see cref="IProductionService.GetPendingApprovalsAsync"/>.
+/// </summary>
+public sealed class PendingApprovalModel
+{
+    /// <summary>The pending <c>Approval</c>'s identifier - pass this to approve/reject/regenerate.</summary>
+    public Guid ApprovalId { get; init; }
+
+    /// <summary>The production this approval belongs to.</summary>
+    public Guid ProductionId { get; init; }
+
+    /// <summary>The workflow execution whose step is paused on this approval.</summary>
+    public Guid WorkflowExecutionId { get; init; }
+
+    /// <summary>The paused workflow step - pass this, with <see cref="WorkflowExecutionId"/>, to decide the approval.</summary>
+    public Guid WorkflowStepId { get; init; }
+
+    /// <summary>A display title for the production (its content idea's topic).</summary>
+    public string ProductionTitle { get; init; } = string.Empty;
+
+    /// <summary>Which gate is awaiting a decision (<c>Topic</c>, <c>Script</c>, <c>Video</c>, or <c>Metadata</c>).</summary>
+    public string Gate { get; init; } = string.Empty;
+
+    /// <summary>The version of the artifact (script, render, metadata, or topic) this approval reviews.</summary>
+    public int ArtifactVersion { get; init; }
+
+    /// <summary>UTC time the approval was requested (when the production paused).</summary>
+    public DateTime RequestedAtUtc { get; init; }
+
+    /// <summary>A short, human-readable explanation of why this gate is currently pausing the production.</summary>
+    public string WhyApprovalIsNeeded { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gate-relevant review context: the latest script review's findings for the Script gate, the
+    /// latest render's validation findings for the Video gate, or an empty list when the gate has
+    /// no structured findings of its own (Topic, Metadata).
+    /// </summary>
+    public IReadOnlyList<ApprovalContextFinding> ContextFindings { get; init; } = [];
+
+    /// <summary>The proposed script's hook, when this is a Script-gate approval - lets a reviewer judge the artifact at a glance.</summary>
+    public string? ScriptHookPreview { get; init; }
+}
+
+/// <summary>
 /// Represents external provider connectivity and health status.
 /// </summary>
 public class ProviderHealth

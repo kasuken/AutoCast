@@ -119,6 +119,135 @@ public class ProductionService : IProductionService
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<PendingApprovalModel>> GetPendingApprovalsAsync(
+        string actorUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actorUserId);
+
+        var channel = await _channelRepository.FindByOwnerAsync(actorUserId, cancellationToken).ConfigureAwait(false);
+        if (channel is null)
+        {
+            return [];
+        }
+
+        var pausedProductionIds = channel.Productions
+            .Where(candidate => candidate.State == Domain.Enums.ProductionState.WaitingForApproval)
+            .Select(candidate => candidate.Id)
+            .ToArray();
+
+        var models = new List<PendingApprovalModel>(pausedProductionIds.Length);
+        foreach (var productionId in pausedProductionIds)
+        {
+            // Reload each paused production through the workflow-execution repository (rather than
+            // the shallow Production row Channel.Productions gave us) for its full graph - scripts,
+            // reviews and findings, video renders and validation findings, and approvals - the same
+            // deep load every other real (non-prototype) read in this class already relies on.
+            var production = await _workflowExecutionRepository
+                .FindByProductionIdAsync(productionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (production is null || production.PendingApprovalId is not { } pendingApprovalId)
+            {
+                continue;
+            }
+
+            var approval = production.Approvals.SingleOrDefault(candidate => candidate.Id == pendingApprovalId);
+            if (approval is null)
+            {
+                continue;
+            }
+
+            models.Add(BuildPendingApprovalModel(production, approval));
+        }
+
+        return models.OrderBy(model => model.RequestedAtUtc).ToList();
+    }
+
+    private static PendingApprovalModel BuildPendingApprovalModel(DomainProduction production, Domain.Productions.Approval approval)
+    {
+        var pendingStepId = production.PendingApprovalWorkflowStepId;
+        var execution = production.WorkflowExecutions
+            .SingleOrDefault(candidate => candidate.Steps.Any(step => step.Id == pendingStepId));
+        var step = execution?.Steps.SingleOrDefault(candidate => candidate.Id == pendingStepId);
+
+        var (whyNeeded, findings, scriptHook) = approval.Gate switch
+        {
+            Domain.Enums.ApprovalGate.Script => DescribeScriptGate(production, approval),
+            Domain.Enums.ApprovalGate.Video => DescribeVideoGate(production, approval),
+            Domain.Enums.ApprovalGate.Metadata => DescribeMetadataGate(production, approval),
+            _ => ("The Topic gate is enabled for this channel; the idea must be approved before research begins.",
+                (IReadOnlyList<ApprovalContextFinding>)[], null),
+        };
+
+        return new PendingApprovalModel
+        {
+            ApprovalId = approval.Id,
+            ProductionId = production.Id,
+            WorkflowExecutionId = execution?.Id ?? Guid.Empty,
+            WorkflowStepId = step?.Id ?? Guid.Empty,
+            ProductionTitle = production.ContentIdea.Topic,
+            Gate = approval.Gate.ToString(),
+            ArtifactVersion = approval.ArtifactVersion,
+            RequestedAtUtc = approval.RequestedAtUtc.UtcDateTime,
+            WhyApprovalIsNeeded = whyNeeded,
+            ContextFindings = findings,
+            ScriptHookPreview = scriptHook
+        };
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeScriptGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Script gate is enabled for this channel; a human must review the script before rendering begins.";
+        var script = production.Scripts.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        if (script is null)
+        {
+            return (whyNeeded, [], null);
+        }
+
+        var latestReview = script.Reviews.OrderByDescending(review => review.ReviewNumber).FirstOrDefault();
+        var findings = latestReview is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : latestReview.FindingEntries
+                .Select(finding => new ApprovalContextFinding(finding.Severity.ToString(), finding.Description))
+                .ToArray();
+
+        return (whyNeeded, findings, script.Hook);
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeVideoGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Video gate is enabled for this channel; a human must review the assembled video before metadata generation begins.";
+        var render = production.VideoRenders.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        var findings = render is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : render.ValidationFindings
+                .Select(finding => new ApprovalContextFinding(finding.Kind.ToString(), finding.Message))
+                .ToArray();
+
+        return (whyNeeded, findings, null);
+    }
+
+    private static (string WhyNeeded, IReadOnlyList<ApprovalContextFinding> Findings, string? ScriptHook) DescribeMetadataGate(
+        DomainProduction production, Domain.Productions.Approval approval)
+    {
+        const string whyNeeded = "The Metadata gate is enabled for this channel; a human must review the generated title, description and tags before upload.";
+        var metadata = production.PublicationMetadataVersions.SingleOrDefault(candidate => candidate.VersionNumber == approval.ArtifactVersion);
+        var findings = metadata is null
+            ? (IReadOnlyList<ApprovalContextFinding>)[]
+            : (IReadOnlyList<ApprovalContextFinding>)
+              [
+                  new ApprovalContextFinding("Description", metadata.Description),
+                  new ApprovalContextFinding(
+                      "Selected title",
+                      metadata.TitleCandidates.SingleOrDefault(candidate => candidate.Id == metadata.SelectedTitleCandidateId)?.Title
+                          ?? "(no title selected)")
+              ];
+
+        return (whyNeeded, findings, null);
+    }
+
+    /// <inheritdoc/>
     public Task<IReadOnlyList<ProviderHealth>> GetProviderHealthAsync(CancellationToken cancellationToken = default)
     {
         lock (_lock)

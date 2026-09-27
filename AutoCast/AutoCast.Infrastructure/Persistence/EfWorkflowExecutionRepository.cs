@@ -143,5 +143,41 @@ public sealed class EfWorkflowExecutionRepository(AutoCastDbContext dbContext) :
                 await _dbContext.Entry(review).Collection("Findings").LoadAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+
+        // TASK-APPROVAL-04: the pending-approval queue needs the Video gate's validation findings
+        // and the Metadata gate's generated fields as review context, which - like every other
+        // collection above - is not auto-loaded by EF. EPIC-MEDIA/EPIC-META's job handlers and
+        // regeneration services (ValidateVideoJob, GenerateMetadataJob, ThumbnailSelectionService)
+        // already read these navigations on a Production loaded through this same repository
+        // method, so this was a pre-existing gap for a real (non-fake-repository) run, not
+        // something newly introduced by the approval epic.
+        await _dbContext.Entry(production)
+            .Collection("VideoRenderEntries")
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var render in production.VideoRenders)
+        {
+            await _dbContext.Entry(render).Collection("SceneEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+            await _dbContext.Entry(render).Collection("ValidationFindingEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await _dbContext.Entry(production)
+            .Collection("ThumbnailEntries")
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var thumbnail in production.Thumbnails)
+        {
+            await _dbContext.Entry(thumbnail).Collection("CandidateEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await _dbContext.Entry(production)
+            .Collection("MetadataEntries")
+            .LoadAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var metadata in production.PublicationMetadataVersions)
+        {
+            await _dbContext.Entry(metadata).Collection("TitleEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+            await _dbContext.Entry(metadata).Collection("ChapterEntries").LoadAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 }

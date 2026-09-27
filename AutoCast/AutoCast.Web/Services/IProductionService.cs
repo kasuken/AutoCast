@@ -23,6 +23,24 @@ public interface IProductionService
     /// <summary>Retrieves pending and recent approval requests.</summary>
     Task<IReadOnlyList<ApprovalRequest>> GetApprovalRequestsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Loads every production of <paramref name="actorUserId"/>'s own channel that is currently
+    /// paused waiting for a human decision (TASK-APPROVAL-04), reading the real, persisted
+    /// <c>Production</c> aggregate rather than sample/prototype data - the real counterpart to
+    /// <see cref="GetApprovalRequestsAsync"/> that backs the Approval Queue page. Each entry carries
+    /// the gate, the artifact version under review, why the gate is pausing the production, and
+    /// gate-relevant review context (script review findings for the Script gate, video validation
+    /// findings for the Video gate). Never throws for an unrecognized or unowned user: since this
+    /// reads only the caller's own channel (never another user's), there is nothing to authorize
+    /// against beyond resolving that channel, so it simply returns an empty list when
+    /// <paramref name="actorUserId"/> owns no channel yet.
+    /// </summary>
+    /// <param name="actorUserId">The identifier of the user whose own channel to scope the queue to.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The paused productions' approvals, oldest request first, or an empty list when none are pending.</returns>
+    Task<IReadOnlyList<PendingApprovalModel>> GetPendingApprovalsAsync(
+        string actorUserId, CancellationToken cancellationToken = default);
+
     /// <summary>Retrieves current status and connectivity of all integrated external providers.</summary>
     Task<IReadOnlyList<ProviderHealth>> GetProviderHealthAsync(CancellationToken cancellationToken = default);
 
