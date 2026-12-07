@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "value": "westeurope" },
+    "resourceGroupName": { "value": "rg-autocast-dev-f6c8" },
+    "applicationConnectionSecretUri": { "value": "https://kv-autocast-dev-f6c8.vault.azure.net/secrets/autocast-db-app-connection" },
+    "allowedWebOutboundIps": {
+      "value": [
+        "20.126.241.113",
+        "20.126.241.44",
+        "20.126.242.95",
+        "20.126.243.41",
+        "20.126.243.57",
+        "20.23.189.1",
+        "20.23.189.161",
+        "20.23.190.163",
+        "20.23.190.200",
+        "20.23.191.204",
+        "20.4.192.16",
+        "20.82.60.92",
+        "51.136.10.47",
+        "51.136.26.169",
+        "51.136.54.230",
+        "51.137.102.12",
+        "51.137.55.160",
+        "51.137.99.214",
+        "51.144.165.95"
+      ]
+    }
+  }
+}
